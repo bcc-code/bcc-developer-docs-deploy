@@ -1,8 +1,42 @@
 name: "Publish documentation to the BCC developer portal"
-description: "Sends the documentation portal.yaml names to the BCC developer portal, with the job's own GitHub token"
+description: "Sends the documentation that portal.yaml or the inputs name to the BCC developer portal, with the job's own GitHub token"
 inputs:
+  # What portal.yaml says, for a repository with one item and no portal.yaml. The rules are the same (portal.schema.json).
+  path:
+    description: "Where it belongs: services/<name>, libraries/<name>, infrastructure/<name> or applications/<area>/<name>. Needed without a portal.yaml"
+    required: false
+  title:
+    description: "Its name, at most 40 characters. Needed without a portal.yaml"
+    required: false
+  summary:
+    description: "What it is, at most 60 characters. Needed without a portal.yaml"
+    required: false
+  owner:
+    description: "The team, as in org-bcc-it-<team>. Needed without a portal.yaml"
+    required: false
+  group:
+    description: "The heading it stands under on the map, such as Messages. For an application: the name of a new area"
+    required: false
+  status:
+    description: "planned, beta, live or legacy. Without it: live"
+    required: false
+  visibility:
+    description: "public, member or staff. Without it: member"
+    required: false
+  docs:
+    description: "The folder with Markdown, or one Markdown file. Leave it out if there is none yet"
+    required: false
+  openapi:
+    description: "The API specifications in the repository, one per line"
+    required: false
+  telemetry:
+    description: "The service names in BCC Monitoring, for live status, one per line"
+    required: false
+  uses:
+    description: "The paths of what it uses, such as infrastructure/gateway, one per line"
+    required: false
   check-only:
-    description: "Only check portal.yaml and the files it names, for a pull request. Needs no permission and sends nothing"
+    description: "Only check portal.yaml or the inputs, and the files they name, for a pull request. Needs no permission and sends nothing"
     required: false
     default: "false"
   portal-url:

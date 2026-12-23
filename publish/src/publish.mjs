@@ -1,8 +1,9 @@
 import { resolve } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { Files, TooLarge } from './files.mjs'
-import { annotate, print } from './log.mjs'
-import { MAX_FILES, MAX_PACKED, MAX_UNPACKED, askForToken, mayAskForToken, portalOrigin, reasonOf, send } from './portal.mjs'
+import { EXAMPLES, readInputs, writePortalYaml } from './inputs.mjs'
+import { annotate, print, printYaml } from './log.mjs'
+import { MAX_FILES, MAX_PACKED, MAX_READ, askForToken, mayAskForToken, portalOrigin, reasonOf, send } from './portal.mjs'
 import { zip } from './zip.mjs'
 
 // v2, the action in publish/. Fails the job for everything but a published version.
@@ -24,14 +25,32 @@ export async function publish() {
   }
 
   const files = new Files(resolve(workspace, directory || '.'), MAX_FILES)
-  const items = files.addManifest()
-  if (!items) return fail('There is no portal.yaml. Check the repository out before this step (actions/checkout), and add a portal.yaml in its root')
+  const values = readInputs(input)
+  const names = Object.keys(values)
+  const fromInputs = names.length > 0
+  if (fromInputs && files.hasManifest) return fail(`This repository has a portal.yaml, and this step gives ${names.join(', ')} as input too. Remove ${names.length === 1 ? 'that input' : 'those inputs'}, or remove portal.yaml`)
+  if (!fromInputs && !files.hasManifest) {
+    for (const [what, example] of EXAMPLES) {
+      print(what)
+      printYaml(example)
+    }
+    return fail('There is no portal.yaml, and the step has no inputs that say what to publish. The log above shows an example of each. If the repository has a portal.yaml, check it out before this step (actions/checkout)')
+  }
+
+  let items
+  if (fromInputs) {
+    const text = writePortalYaml(values)
+    print('The portal.yaml made of the inputs:')
+    printYaml(text)
+    items = files.addWrittenManifest(text)
+  } else items = files.addManifest()
+  const source = fromInputs ? 'The inputs are' : 'portal.yaml is'
   for (const warning of files.warnings) annotate('warning', warning, inWorkspace)
-  if (files.problems.length) return fail('portal.yaml is not right, and nothing was sent', files.problems)
+  if (files.problems.length) return fail(`${source} not right, and nothing was sent`, files.problems)
 
   let body
   try {
-    body = zip(files.read(MAX_UNPACKED))
+    body = zip(files.read(MAX_READ))
   } catch (error) {
     if (error instanceof TooLarge) return fail(error.message)
     throw error
@@ -42,7 +61,7 @@ export async function publish() {
   const checkOnly = input('check-only').toLowerCase()
   if (!['', 'true', 'false'].includes(checkOnly)) return fail('check-only must be true or false')
   if (checkOnly === 'true') {
-    print(`portal.yaml is right: ${what}. Only checked, nothing was sent.`)
+    print(`${source} right: ${what}. Only checked, nothing was sent.`)
     return 0
   }
 
@@ -62,6 +81,8 @@ export async function publish() {
       answer = { message: `Could not publish: ${reasonOf(error)}`, problems: [] }
       again = 2 * attempt
     }
+    // The portal names a line in the portal.yaml it got. When that was made of the inputs, there is no such file to show.
+    if (fromInputs) answer.problems = answer.problems.map(problem => (problem.file === 'portal.yaml' ? { message: `The inputs: ${problem.message}` } : problem))
     if (answer.published) {
       for (const warning of answer.problems) annotate('warning', warning, inWorkspace)
       print(`${answer.message}.`)

@@ -14,9 +14,10 @@
         "additionalProperties": false,
         "required": ["path", "title", "summary", "owner"],
         "properties": {
-          "path": { "description": "an address: infrastructure, services, libraries or guides and a name (services/pdf), or applications, one of the areas organization, event, a-team, contributions and media, and a name (applications/event/event-planner). Names are lower case letters, digits and single hyphens", "type": "string", "pattern": "^((infrastructure|services|libraries|guides)/[a-z0-9]+(-[a-z0-9]+)*|applications/(organization|event|a-team|contributions|media)/[a-z0-9]+(-[a-z0-9]+)*|guides)$" },
+          "path": { "description": "an address: infrastructure, services, libraries or guides and a name (services/pdf), or applications, an area and a name (applications/event/event-planner). Names and areas are lower case letters, digits and single hyphens", "type": "string", "pattern": "^((infrastructure|services|libraries|guides)/[a-z0-9]+(-[a-z0-9]+)*|applications/[a-z0-9]+(-[a-z0-9]+)*/[a-z0-9]+(-[a-z0-9]+)*|guides)$" },
           "title": { "type": "string", "minLength": 2, "maxLength": 40 },
           "summary": { "type": "string", "minLength": 3, "maxLength": 60 },
+          "group": { "description": "the heading the box stands under on the map, such as Messages. For an application it is the area's name, and only needed when the area is new", "type": "string", "minLength": 2, "maxLength": 30 },
           "owner": { "description": "the team, as in org-bcc-it-<team>: lower case letters, digits and hyphens", "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
           "status": { "enum": ["planned", "beta", "live", "legacy"], "default": "live" },
           "visibility": { "enum": ["public", "member", "staff"], "default": "member" },

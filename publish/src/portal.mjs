@@ -1,9 +1,10 @@
 import { hide } from './log.mjs'
 
-// The portal's limits, checked here first so that the answer comes before the upload.
+// The portal's limits (SourceArchive.cs in bcc-platform-portal), checked here first so that the answer comes before the upload.
+const MB = 1024 * 1024
 export const MAX_FILES = 5000
-export const MAX_UNPACKED = 200 * 1024 * 1024
-export const MAX_PACKED = 50 * 1024 * 1024
+export const MAX_PACKED = 25 * MB
+export const MAX_READ = { unpacked: 100 * MB, text: 8 * MB, file: 10 * MB }
 
 /** The portal's address without a slash last. The job's token is made for this address and sent nowhere else. */
 export function portalOrigin(address) {

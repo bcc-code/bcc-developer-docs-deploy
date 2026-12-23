@@ -1,6 +1,6 @@
 import { Files } from './files.mjs'
 import { place, print } from './log.mjs'
-import { MAX_FILES, MAX_PACKED, MAX_UNPACKED, askForToken, mayAskForToken, portalOrigin, reasonOf, send } from './portal.mjs'
+import { MAX_FILES, MAX_PACKED, MAX_READ, askForToken, mayAskForToken, portalOrigin, reasonOf, send } from './portal.mjs'
 import { zip } from './zip.mjs'
 
 // The last step of v1: what was just published to the old portal, sent to the new one too. It only writes to the log, in
@@ -30,7 +30,7 @@ async function outcome() {
   list(files.problems)
   if (files.problems.length) return 'not published, because of the lines above. This job is not affected.'
 
-  const body = zip(files.read(MAX_UNPACKED))
+  const body = zip(files.read(MAX_READ))
   if (body.length > MAX_PACKED) return 'not published, the zip is too large. This job is not affected.'
   const answer = await send(origin, await askForToken(origin, signal), body, signal)
   list(answer.problems)

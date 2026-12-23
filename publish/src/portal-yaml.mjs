@@ -15,22 +15,31 @@ const MAX_LENGTH = 200_000
 
 const TYPES = { object: 'a group of fields', array: 'a list', string: 'text' }
 
-/** Answers `{ manifest, problems }`; `manifest` only when there is no problem. */
-export function readPortalYaml(text, file = 'portal.yaml') {
-  if (text.length > MAX_LENGTH) return { problems: [{ file, line: 1, message: `is larger than ${MAX_LENGTH} characters` }] }
+/**
+ * Answers `{ manifest, problems }`; `manifest` only when there is no problem. A problem in a portal.yaml that was written
+ * from the action's inputs names the input, because its lines are in no file.
+ */
+export function readPortalYaml(text, { fromInputs = false } = {}) {
+  const problems = []
+  const report = (line, name, message) => problems.push(fromInputs ? { input: name, message } : { file: 'portal.yaml', line, message: name ? `${name} ${message}` : message })
+  if (text.length > MAX_LENGTH) {
+    report(1, undefined, fromInputs ? `The inputs are together larger than ${MAX_LENGTH} characters` : `is larger than ${MAX_LENGTH} characters`)
+    return { problems }
+  }
   const lineCounter = new LineCounter()
   const document = parseDocument(text, { lineCounter })
-  const problems = []
   const lineAt = offset => lineCounter.linePos(offset ?? 0).line || 1
   const lineOf = node => lineAt(node?.range?.[0])
-  const report = (line, message) => problems.push({ file, line, message })
 
-  for (const error of document.errors) report(lineAt(error.pos[0]), error.message.split('\n')[0].replace(/ at line \d+, column \d+:?$/, ''))
+  for (const error of document.errors) report(lineAt(error.pos[0]), undefined, error.message.split('\n')[0].replace(/ at line \d+, column \d+:?$/, ''))
   if (problems.length) return { problems }
-  if (!document.contents) return { problems: [{ file, line: 1, message: 'is empty' }] }
+  if (!document.contents) {
+    report(1, undefined, 'is empty')
+    return { problems }
+  }
 
   const anchored = node => {
-    report(lineOf(node), 'anchors and aliases (& and *) are not supported; write the value out')
+    report(lineOf(node), undefined, 'anchors and aliases (& and *) are not supported; write the value out')
     return visit.BREAK
   }
   visit(document, { Alias: (_, node) => anchored(node), Value: (_, node) => (node.anchor ? anchored(node) : undefined) })
@@ -42,24 +51,24 @@ export function readPortalYaml(text, file = 'portal.yaml') {
     line = node?.range ? lineOf(node) : line
 
     const type = isMap(node) ? 'object' : isSeq(node) ? 'array' : typeof node?.value
-    if (rule.type && type !== rule.type) return report(line, `${name} must be ${TYPES[rule.type]}${type === 'number' || type === 'boolean' ? '; put it in quotes' : ''}`)
+    if (rule.type && type !== rule.type) return report(line, name, `must be ${TYPES[rule.type]}${type === 'number' || type === 'boolean' ? '; put it in quotes' : ''}`)
 
-    if ('const' in rule && node?.value !== rule.const) report(line, `${name} must be ${rule.const}`)
-    if (rule.enum && !rule.enum.includes(node?.value)) report(line, `${name} must be one of ${rule.enum.join(', ')}`)
+    if ('const' in rule && node?.value !== rule.const) report(line, name, `must be ${rule.const}`)
+    if (rule.enum && !rule.enum.includes(node?.value)) report(line, name, `must be one of ${rule.enum.join(', ')}`)
 
     if (type === 'string') {
       const length = [...node.value].length
-      if (length < rule.minLength) report(line, `${name} must be at least ${rule.minLength} characters`)
-      if (length > rule.maxLength) report(line, `${name} must be at most ${rule.maxLength} characters, and is ${length}`)
-      if (rule.pattern && !new RegExp(rule.pattern, 'u').test(node.value)) report(line, `${name} must be ${rule.description ?? `text that matches ${rule.pattern}`}`)
+      if (length < rule.minLength) report(line, name, `must be at least ${rule.minLength} characters`)
+      if (length > rule.maxLength) report(line, name, `must be at most ${rule.maxLength} characters, and is ${length}`)
+      if (rule.pattern && !new RegExp(rule.pattern, 'u').test(node.value)) report(line, name, `must be ${rule.description ?? `text that matches ${rule.pattern}`}`)
     }
 
     if (type === 'array') {
-      if (node.items.length < rule.minItems) report(line, `${name} must have at least ${rule.minItems} entry`)
+      if (node.items.length < rule.minItems) report(line, name, `must have at least ${rule.minItems} entry`)
       const seen = new Set()
       for (const item of node.items) {
         if (rule.uniqueItems && isScalar(item)) {
-          if (seen.has(item.value)) report(lineOf(item), `${name} has ${item.value} twice`)
+          if (seen.has(item.value)) report(lineOf(item), name, `has ${item.value} twice`)
           seen.add(item.value)
         }
         if (rule.items) check(item, rule.items, name === 'items' ? 'an item' : name, line)
@@ -68,11 +77,11 @@ export function readPortalYaml(text, file = 'portal.yaml') {
 
     if (type === 'object') {
       const keys = new Map(node.items.map(pair => [String(pair.key?.value ?? pair.key), pair]))
-      for (const key of rule.required ?? []) if (!keys.has(key)) report(line, `${name} must have ${key}`)
+      for (const key of rule.required ?? []) if (!keys.has(key)) report(line, ...(fromInputs ? [key, 'is missing'] : [name, `must have ${key}`]))
       for (const [key, pair] of keys) {
         const known = rule.properties && Object.hasOwn(rule.properties, key)
         if (known) check(pair.value, rule.properties[key], key, lineOf(pair.key))
-        else if (rule.additionalProperties === false) report(lineOf(pair.key), `${name} cannot have ${key}; it can have ${Object.keys(rule.properties).join(', ')}`)
+        else if (rule.additionalProperties === false) report(lineOf(pair.key), name, `cannot have ${key}; it can have ${Object.keys(rule.properties).join(', ')}`)
       }
     }
   }
@@ -87,7 +96,7 @@ export function readPortalYaml(text, file = 'portal.yaml') {
   const used = new Map()
   const once = (name, value, line) => {
     const key = `${name} ${value}`
-    if (used.has(key)) report(line, `${key} is used by another item, on line ${used.get(key)}`)
+    if (used.has(key)) report(line, name, `${value} is used by another item, on line ${used.get(key)}`)
     else used.set(key, line)
   }
   for (const { path, line, docs, docsLine } of items) {
