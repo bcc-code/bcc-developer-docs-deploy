@@ -1,5 +1,6 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync } from 'node:fs'
 import { extname, join, posix, relative, sep } from 'node:path'
+import { refusedNames, refusedText } from './portal-files.mjs'
 import { readPortalYaml } from './portal-yaml.mjs'
 
 const PUBLISHED = new Set(['.md', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.avif', '.json', '.yaml', '.yml'])
@@ -32,6 +33,7 @@ export class Files {
   #paths = new Map() // The path in the zip, and where in the repository the file is, or its content when it is in no file.
   #visited = 0
   #folders = []
+  #named = new Set() // Files that portal.yaml names one by one, and portal.yaml.
   problems = []
   warnings = []
 
@@ -69,6 +71,7 @@ export class Files {
     this.problems.push(...problems)
     if (!manifest) return []
     this.#paths.set('portal.yaml', content)
+    this.#named.add('portal.yaml')
     for (const { docs, docsLine } of manifest.items) if (docs !== undefined) this.addDocs(docs, at('docs', docsLine))
     for (const { openapi, openapiLine } of manifest.items) for (const file of openapi) this.addFile(file, at('openapi', openapiLine))
     return manifest.items
@@ -81,7 +84,7 @@ export class Files {
     if (this.#kindOf(docs) === 'folder') return this.addFolder(path, namedAt)
     const name = posix.basename(docs)
     if (isNeverSent(name) || FOR_AGENTS.has(name.toLowerCase())) this.problems.push({ ...namedAt, message: `${path} is never published` })
-    else this.#paths.set(docs, docs)
+    else this.#addNamed(docs)
   }
 
   addFolder(path, namedAt = {}) {
@@ -94,24 +97,46 @@ export class Files {
   addFile(path, namedAt = {}) {
     const file = this.#inside(path, ['file'], namedAt)
     if (file === undefined) return
-    const [folder] = this.#folders.filter(name => file.startsWith(`${name}/`)).sort((a, b) => b.length - a.length)
+    const folder = this.#folderOf(file)
     const rest = folder === undefined ? file : file.slice(folder.length + 1)
     if (rest.split('/').some(isNeverSent)) this.problems.push({ ...namedAt, message: `${path} is never published` })
     else if (!['.json', '.yaml', '.yml'].includes(extname(file).toLowerCase())) this.problems.push({ ...namedAt, message: `${path} must be a .json, .yaml or .yml file` })
-    else this.#paths.set(file, file)
+    else this.#addNamed(file)
   }
 
-  /** The files with their content, sorted, so the same documentation always gives the same zip. */
+  #addNamed(file) {
+    this.#paths.set(file, file)
+    this.#named.add(file)
+  }
+
+  /** Whether the portal reads a file, or only takes it: in a `.vuepress` folder it reads what is in `public`, and there only at the top. */
+  #isRead(path) {
+    if (this.#named.has(path)) return true
+    return !path.slice(this.#folderOf(path).length + 1).replace(/^\.vuepress\/public\//, '').split('/').includes('.vuepress')
+  }
+
+  /** The innermost docs folder a file is in. */
+  #folderOf(file) {
+    return this.#folders.filter(name => file.startsWith(`${name}/`)).sort((a, b) => b.length - a.length)[0]
+  }
+
+  /** The files with their content, sorted, so the same documentation always gives the same zip. Adds a problem for each file the portal refuses. */
   read({ unpacked, text, file }) {
     let bytes = 0
     let textBytes = 0
-    return [...this.#paths.keys()].sort().map(path => {
+    const paths = [...this.#paths.keys()].sort()
+    this.problems.push(...refusedNames(paths))
+    return paths.map(path => {
       const from = this.#paths.get(path)
       const data = Buffer.isBuffer(from) ? from : this.#read(from, size => atMost(file, size, `${path} is`))
       bytes += data.length
       atMost(unpacked, bytes, 'The files are together')
-      if (TEXT.has(extname(path).toLowerCase())) textBytes += data.length
-      atMost(text, textBytes, 'The Markdown, JSON, YAML and SVG files are together')
+      if (TEXT.has(extname(path).toLowerCase()) && this.#isRead(path)) {
+        textBytes += data.length
+        atMost(text, textBytes, 'The Markdown, JSON, YAML and SVG files are together')
+        const message = refusedText(data)
+        if (message) this.problems.push({ file: path, message })
+      }
       return { path, data }
     })
   }
@@ -126,7 +151,7 @@ export class Files {
       if (++this.#visited > MAX_VISITED) throw new TooLarge('There are too many files and folders. Do links lead to the same folders again and again?')
       if (isNeverSent(entry.name)) continue
       const path = posix.join(folder, entry.name)
-      if (/[\\\u0000-\u001f\u007f]/.test(entry.name)) {
+      if (/[\\\u0000-\u001f\u007f\ufffd]/.test(entry.name)) {
         this.warnings.push({ message: `${path} is left out because of the characters in its name` })
         continue
       }

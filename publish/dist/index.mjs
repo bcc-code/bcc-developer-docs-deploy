@@ -30,6 +30,34 @@ function annotate(level, problem2, directory = "") {
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { extname, join, posix as posix2, relative, sep } from "node:path";
 
+// publish/src/portal-files.mjs
+import { isUtf8 } from "node:buffer";
+var LONGEST_PATH = 400;
+var NOT_IN_A_NAME = /[\p{Cc}\p{Cs}\u{10000}-\u{10ffff}\\:\ufffd]/u;
+function refusedNames(paths) {
+  const problems = [];
+  const known = /* @__PURE__ */ new Map();
+  for (const file of paths) {
+    const [character] = file.match(NOT_IN_A_NAME) ?? [];
+    if (character) problems.push({ file, message: `has ${new RegExp("\\p{Cc}", "u").test(character) ? "a control character" : `'${character}'`} in its name. The portal takes no ':', emoji or control characters there` });
+    if (file.length > LONGEST_PATH) problems.push({ file, message: `has a path of ${file.length} characters, and the portal takes at most ${LONGEST_PATH}` });
+    const name = asOneName(file);
+    if (known.has(name)) problems.push({ file, message: `has the same name as ${known.get(name)} to the portal, which does not tell upper from lower case. Rename one of them` });
+    else known.set(name, file);
+  }
+  return problems;
+}
+function asOneName(path) {
+  return path.normalize("NFC").replace(/[^ıſ]/gu, (character) => {
+    const upper = character.toUpperCase();
+    return upper.length === character.length ? upper : character;
+  });
+}
+function refusedText(data) {
+  if (!isUtf8(data)) return "is not text in UTF-8. Save it as UTF-8";
+  return data.includes(0) ? "has a NUL character in it, so the portal does not take it as text. Save it as UTF-8" : void 0;
+}
+
 // publish/src/portal-yaml.mjs
 import { posix } from "node:path";
 
@@ -6350,6 +6378,7 @@ var KNOWN = /* @__PURE__ */ new Set([
   "uniqueItems"
 ]);
 var MAX_LENGTH = 2e5;
+var NO_OWNER_YET = "to-be-confirmed";
 var TYPES = { object: "a group of fields", array: "a list", string: "text" };
 function readPortalYaml(text, { fromInputs = false } = {}) {
   const problems = [];
@@ -6388,6 +6417,7 @@ function readPortalYaml(text, { fromInputs = false } = {}) {
       if (length > rule.maxLength) report(line, name, `must be at most ${rule.maxLength} characters, and is ${length}`);
       if (rule.pattern && !new RegExp(rule.pattern, "u").test(node.value)) report(line, name, `must be ${rule.description ?? `text that matches ${rule.pattern}`}`);
     }
+    if (name === "owner" && node?.value === NO_OWNER_YET) report(line, name, `is still ${NO_OWNER_YET}. Put the team's name there, as in org-bcc-it-<team>`);
     if (type === "array") {
       if (node.items.length < rule.minItems) report(line, name, `must have at least ${rule.minItems} entry`);
       const seen = /* @__PURE__ */ new Set();
@@ -6449,6 +6479,8 @@ var Files = class {
   // The path in the zip, and where in the repository the file is, or its content when it is in no file.
   #visited = 0;
   #folders = [];
+  #named = /* @__PURE__ */ new Set();
+  // Files that portal.yaml names one by one, and portal.yaml.
   problems = [];
   warnings = [];
   constructor(root, maxFiles) {
@@ -6480,6 +6512,7 @@ var Files = class {
     this.problems.push(...problems);
     if (!manifest) return [];
     this.#paths.set("portal.yaml", content);
+    this.#named.add("portal.yaml");
     for (const { docs, docsLine } of manifest.items) if (docs !== void 0) this.addDocs(docs, at("docs", docsLine));
     for (const { openapi, openapiLine } of manifest.items) for (const file of openapi) this.addFile(file, at("openapi", openapiLine));
     return manifest.items;
@@ -6491,7 +6524,7 @@ var Files = class {
     if (this.#kindOf(docs) === "folder") return this.addFolder(path, namedAt);
     const name = posix2.basename(docs);
     if (isNeverSent(name) || FOR_AGENTS.has(name.toLowerCase())) this.problems.push({ ...namedAt, message: `${path} is never published` });
-    else this.#paths.set(docs, docs);
+    else this.#addNamed(docs);
   }
   addFolder(path, namedAt = {}) {
     const folder = this.#inside(path, ["folder"], namedAt);
@@ -6502,23 +6535,42 @@ var Files = class {
   addFile(path, namedAt = {}) {
     const file = this.#inside(path, ["file"], namedAt);
     if (file === void 0) return;
-    const [folder] = this.#folders.filter((name) => file.startsWith(`${name}/`)).sort((a, b) => b.length - a.length);
+    const folder = this.#folderOf(file);
     const rest = folder === void 0 ? file : file.slice(folder.length + 1);
     if (rest.split("/").some(isNeverSent)) this.problems.push({ ...namedAt, message: `${path} is never published` });
     else if (![".json", ".yaml", ".yml"].includes(extname(file).toLowerCase())) this.problems.push({ ...namedAt, message: `${path} must be a .json, .yaml or .yml file` });
-    else this.#paths.set(file, file);
+    else this.#addNamed(file);
   }
-  /** The files with their content, sorted, so the same documentation always gives the same zip. */
+  #addNamed(file) {
+    this.#paths.set(file, file);
+    this.#named.add(file);
+  }
+  /** Whether the portal reads a file, or only takes it: in a `.vuepress` folder it reads what is in `public`, and there only at the top. */
+  #isRead(path) {
+    if (this.#named.has(path)) return true;
+    return !path.slice(this.#folderOf(path).length + 1).replace(/^\.vuepress\/public\//, "").split("/").includes(".vuepress");
+  }
+  /** The innermost docs folder a file is in. */
+  #folderOf(file) {
+    return this.#folders.filter((name) => file.startsWith(`${name}/`)).sort((a, b) => b.length - a.length)[0];
+  }
+  /** The files with their content, sorted, so the same documentation always gives the same zip. Adds a problem for each file the portal refuses. */
   read({ unpacked, text, file }) {
     let bytes = 0;
     let textBytes = 0;
-    return [...this.#paths.keys()].sort().map((path) => {
+    const paths = [...this.#paths.keys()].sort();
+    this.problems.push(...refusedNames(paths));
+    return paths.map((path) => {
       const from = this.#paths.get(path);
       const data = Buffer.isBuffer(from) ? from : this.#read(from, (size) => atMost(file, size, `${path} is`));
       bytes += data.length;
       atMost(unpacked, bytes, "The files are together");
-      if (TEXT.has(extname(path).toLowerCase())) textBytes += data.length;
-      atMost(text, textBytes, "The Markdown, JSON, YAML and SVG files are together");
+      if (TEXT.has(extname(path).toLowerCase()) && this.#isRead(path)) {
+        textBytes += data.length;
+        atMost(text, textBytes, "The Markdown, JSON, YAML and SVG files are together");
+        const message = refusedText(data);
+        if (message) this.problems.push({ file: path, message });
+      }
       return { path, data };
     });
   }
@@ -6532,7 +6584,7 @@ var Files = class {
       if (++this.#visited > MAX_VISITED) throw new TooLarge("There are too many files and folders. Do links lead to the same folders again and again?");
       if (isNeverSent(entry.name)) continue;
       const path = posix2.join(folder, entry.name);
-      if (/[\\\u0000-\u001f\u007f]/.test(entry.name)) {
+      if (/[\\\u0000-\u001f\u007f\ufffd]/.test(entry.name)) {
         this.warnings.push({ message: `${path} is left out because of the characters in its name` });
         continue;
       }
@@ -6759,9 +6811,10 @@ async function outcome() {
   const files = new Files(process.env.SOURCE_DIR, MAX_FILES);
   if (!files.addManifest()) files.addFolder(process.env.DOCS_DIR);
   list2(files.warnings);
+  const data = files.problems.length ? [] : files.read(MAX_READ);
   list2(files.problems);
   if (files.problems.length) return "not published, because of the lines above. This job is not affected.";
-  const body = zip(files.read(MAX_READ));
+  const body = zip(data);
   if (body.length > MAX_PACKED) return "not published, the zip is too large. This job is not affected.";
   const answer = await send(origin, await askForToken(origin, signal), body, signal);
   list2(answer.problems);
@@ -6852,7 +6905,9 @@ async function publish() {
   if (files.problems.length) return fail(`${source} not right, and nothing was sent`, files.problems);
   let body;
   try {
-    body = zip(files.read(MAX_READ));
+    const data = files.read(MAX_READ);
+    if (files.problems.length) return fail("The portal does not take these files as they are, and nothing was sent", files.problems);
+    body = zip(data);
   } catch (error) {
     if (error instanceof TooLarge) return fail(error.message);
     throw error;

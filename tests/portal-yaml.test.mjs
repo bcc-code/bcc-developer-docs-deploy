@@ -37,6 +37,7 @@ for (const [change, to, expected] of [
   ['title: PDF', 'title: 12', '4: title must be text; put it in quotes'],
   ['summary: PDF from HTML', `summary: ${'a'.repeat(61)}`, '5: summary must be at most 60 characters, and is 61'],
   ['    owner: core\n', '', '3: an item must have owner'],
+  ['owner: core', 'owner: to-be-confirmed', "6: owner is still to-be-confirmed. Put the team's name there, as in org-bcc-it-<team>"],
   ['status: live', 'status: done', '7: status must be one of planned, beta, live, legacy'],
   ['visibility: public', 'visibilty: public', /^8: an item cannot have visibilty; it can have path, title/],
   ['docs: docs', 'docs: ../x', /^9: docs must be a path in the repository without a slash first/],

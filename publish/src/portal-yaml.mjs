@@ -13,6 +13,9 @@ const KNOWN = new Set([
 
 const MAX_LENGTH = 200_000
 
+// What stands for the owner in a portal.yaml that was proposed to a repository. It looks like a team's name.
+const NO_OWNER_YET = 'to-be-confirmed'
+
 const TYPES = { object: 'a group of fields', array: 'a list', string: 'text' }
 
 /**
@@ -62,6 +65,8 @@ export function readPortalYaml(text, { fromInputs = false } = {}) {
       if (length > rule.maxLength) report(line, name, `must be at most ${rule.maxLength} characters, and is ${length}`)
       if (rule.pattern && !new RegExp(rule.pattern, 'u').test(node.value)) report(line, name, `must be ${rule.description ?? `text that matches ${rule.pattern}`}`)
     }
+
+    if (name === 'owner' && node?.value === NO_OWNER_YET) report(line, name, `is still ${NO_OWNER_YET}. Put the team's name there, as in org-bcc-it-<team>`)
 
     if (type === 'array') {
       if (node.items.length < rule.minItems) report(line, name, `must have at least ${rule.minItems} entry`)

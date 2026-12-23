@@ -50,7 +50,9 @@ export async function publish() {
 
   let body
   try {
-    body = zip(files.read(MAX_READ))
+    const data = files.read(MAX_READ)
+    if (files.problems.length) return fail('The portal does not take these files as they are, and nothing was sent', files.problems)
+    body = zip(data)
   } catch (error) {
     if (error instanceof TooLarge) return fail(error.message)
     throw error

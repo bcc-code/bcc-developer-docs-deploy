@@ -27,10 +27,11 @@ async function outcome() {
   const files = new Files(process.env.SOURCE_DIR, MAX_FILES)
   if (!files.addManifest()) files.addFolder(process.env.DOCS_DIR)
   list(files.warnings)
+  const data = files.problems.length ? [] : files.read(MAX_READ)
   list(files.problems)
   if (files.problems.length) return 'not published, because of the lines above. This job is not affected.'
 
-  const body = zip(files.read(MAX_READ))
+  const body = zip(data)
   if (body.length > MAX_PACKED) return 'not published, the zip is too large. This job is not affected.'
   const answer = await send(origin, await askForToken(origin, signal), body, signal)
   list(answer.problems)

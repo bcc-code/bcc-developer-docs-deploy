@@ -270,6 +270,40 @@ test('what is just within the limits is sent', async t => {
   assert.equal(code, 0, log)
 })
 
+const utf16 = Buffer.from('\ufeff# Språk', 'utf16le')
+
+for (const [what, files, lines] of [
+  ["a ':' in a file name", { 'docs/a: b.md': 'x' }, [/file=docs\/a%3A b\.md::docs\/a: b\.md: has ':' in its name/]],
+  ['an emoji in a file name', { 'docs/🎉.md': 'x' }, [/docs\/🎉\.md: has '🎉' in its name/]],
+  ['an emoji in a folder name', { 'docs/🎉/a.png': 'x' }, [/docs\/🎉\/a\.png: has '🎉' in its name/]],
+  ['a control character that is not in ASCII', { 'docs/a\u0085.md': 'x' }, [/has a control character in its name/]],
+  ['names that differ only in case', { 'docs/A.md': 'x', 'docs/a.md': 'x', 'docs/Å/b.png': 'x', 'docs/å/b.png': 'x' }, [/docs\/a\.md: has the same name as docs\/A\.md/, /docs\/å\/b\.png: has the same name as docs\/Å\/b\.png/]],
+  ['a name written in two forms', { 'docs/\u00e5.md': 'x', 'docs/a\u030a.md': 'x' }, [/has the same name as/]],
+  ['a path over 400 characters', { [`docs/${'a'.repeat(200)}/${'b'.repeat(200)}.md`]: 'x' }, [/has a path of 409 characters, and the portal takes at most 400/]],
+  ['text that is not UTF-8', { 'docs/a.md': utf16, 'docs/b.json': Buffer.from('"å"', 'latin1'), 'docs/.vuepress/public/c.svg': utf16 }, [/public\/c\.svg: is not text in UTF-8/, /docs\/a\.md: is not text in UTF-8/, /docs\/b\.json: is not text in UTF-8/]],
+  ['text with a NUL character', { 'docs/a.md': 'a\0b' }, [/docs\/a\.md: has a NUL character/]],
+  ['a specification that is not UTF-8', { 'docs/a.md': 'x', 'api.json': utf16 }, [/api\.json: is not text in UTF-8/]],
+]) {
+  test(`check-only finds ${what}`, async t => {
+    const rest = files['api.json'] ? 'docs: docs\n    openapi: [api.json]' : undefined
+    const { code, log } = await runV2(folder(t, { 'portal.yaml': yaml(rest), ...files }), { 'check-only': 'true' })
+    assert.equal(code, 1, log)
+    const errors = log.split('\n').filter(line => line.startsWith('::'))
+    assert.equal(errors.length, lines.length + 1, log)
+    lines.forEach((line, i) => assert.match(errors[i], line))
+    assert.equal(errors.at(-1), '::error::The portal does not take these files as they are, and nothing was sent')
+  })
+}
+
+test('names and text the portal takes are not refused', async t => {
+  const { code, log } = await publish(t, undefined, {
+    'portal.yaml': yaml(), 'docs/språk ł ß 日本.md': '\ufeffspråk 🎉', 'docs/ı.md': 'x', 'docs/i.md': 'x', 'docs/a.png': utf16,
+    // Not read by the portal, so what is in them does not matter to it.
+    'docs/.vuepress/notes.json': utf16, 'docs/sub/.vuepress/public/a.json': utf16,
+  })
+  assert.equal(code, 0, log)
+})
+
 test('check-only needs no token and sends nothing', async t => {
   const right = await runV2(join(ACTION, 'tests/fixtures'), { 'check-only': 'true', directory: './repository/' })
   assert.equal(right.code, 0, right.log)
