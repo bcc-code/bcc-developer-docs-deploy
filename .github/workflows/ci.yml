@@ -33,3 +33,17 @@ jobs:
         with:
           check-only: true
           directory: tests/fixtures/repository
+      - uses: ./publish
+        with:
+          check-only: true
+          directory: tests/fixtures
+          path: services/pdf
+          title: PDF
+          summary: "PDF: from HTML # and CSS"
+          owner: core
+          docs: repository/docs
+          openapi: |
+            repository/openapi/pdf.json
+          telemetry: |
+            pdf-prod
+            pdf-worker-prod

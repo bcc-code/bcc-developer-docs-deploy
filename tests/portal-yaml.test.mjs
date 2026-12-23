@@ -25,9 +25,15 @@ test('the example of the contract is right', () => {
   assert.deepEqual(readPortalYaml(RIGHT).manifest.items.map(({ path, docs, openapi }) => ({ path, docs, openapi })), [{ path: 'services/pdf', docs: 'docs', openapi: ['docs/openapi.json'] }])
 })
 
+test('an area nobody used yet and a group are right', () => {
+  assert.deepEqual(problems(RIGHT.replace('services/pdf ', 'applications/new-area/pdf ').replace('title: PDF', 'title: PDF\n    group: Messages')), [])
+})
+
 for (const [change, to, expected] of [
   ['version: 1', 'version: 2', '1: version must be 1'],
   ['services/pdf ', 'service/pdf ', /^3: path must be an address: infrastructure, services/],
+  ['services/pdf ', 'applications/pdf ', /^3: path must be an address: .*applications, an area and a name/],
+  ['title: PDF', 'group: M\n    title: PDF', '4: group must be at least 2 characters'],
   ['title: PDF', 'title: 12', '4: title must be text; put it in quotes'],
   ['summary: PDF from HTML', `summary: ${'a'.repeat(61)}`, '5: summary must be at most 60 characters, and is 61'],
   ['    owner: core\n', '', '3: an item must have owner'],

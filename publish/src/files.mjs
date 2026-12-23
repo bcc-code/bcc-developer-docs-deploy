@@ -3,6 +3,7 @@ import { extname, join, posix, relative, sep } from 'node:path'
 import { readPortalYaml } from './portal-yaml.mjs'
 
 const PUBLISHED = new Set(['.md', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.avif', '.json', '.yaml', '.yml'])
+const TEXT = new Set(['.md', '.json', '.yaml', '.yml', '.svg']) // What the portal counts as text.
 const VUEPRESS_CONFIGURATION = /(^|\/)\.vuepress\/config\.[cm]?[jt]s$/
 const FOR_AGENTS = new Set(['claude.md', 'agents.md'])
 const NOT_THE_REPOSITORYS_OWN = new Set(['.git', 'node_modules'])
@@ -28,7 +29,7 @@ const MAX_VISITED = 100_000
 export class Files {
   #root
   #maxFiles
-  #paths = new Map() // The path in the zip, and where in the repository the file is.
+  #paths = new Map() // The path in the zip, and where in the repository the file is, or its content when it is in no file.
   #visited = 0
   #folders = []
   problems = []
@@ -43,6 +44,10 @@ export class Files {
     return this.#paths.size
   }
 
+  get hasManifest() {
+    return this.#kindOf('portal.yaml') !== 'missing'
+  }
+
   /** Adds portal.yaml and what it names. Answers its items, or nothing when the repository has no portal.yaml. */
   addManifest() {
     const kind = this.#kindOf('portal.yaml')
@@ -51,13 +56,21 @@ export class Files {
       this.problems.push({ file: 'portal.yaml', message: 'must be a file, not a link or a folder' })
       return []
     }
-    const { manifest, problems } = readPortalYaml(this.#read('portal.yaml').toString('utf8'))
+    const text = this.#read('portal.yaml').toString('utf8')
+    return this.#addItems(readPortalYaml(text), 'portal.yaml', (_, line) => ({ file: 'portal.yaml', line }))
+  }
+
+  /** The same for a portal.yaml that was written from the action's inputs, and is in the zip only. */
+  addWrittenManifest(text) {
+    return this.#addItems(readPortalYaml(text, { fromInputs: true }), Buffer.from(text), input => ({ input }))
+  }
+
+  #addItems({ manifest, problems }, content, at) {
     this.problems.push(...problems)
     if (!manifest) return []
-    this.#paths.set('portal.yaml', 'portal.yaml')
-    const at = line => ({ file: 'portal.yaml', line })
-    for (const { docs, docsLine } of manifest.items) if (docs !== undefined) this.addDocs(docs, at(docsLine))
-    for (const { openapi, openapiLine } of manifest.items) for (const file of openapi) this.addFile(file, at(openapiLine))
+    this.#paths.set('portal.yaml', content)
+    for (const { docs, docsLine } of manifest.items) if (docs !== undefined) this.addDocs(docs, at('docs', docsLine))
+    for (const { openapi, openapiLine } of manifest.items) for (const file of openapi) this.addFile(file, at('openapi', openapiLine))
     return manifest.items
   }
 
@@ -89,12 +102,16 @@ export class Files {
   }
 
   /** The files with their content, sorted, so the same documentation always gives the same zip. */
-  read(maxBytes) {
+  read({ unpacked, text, file }) {
     let bytes = 0
+    let textBytes = 0
     return [...this.#paths.keys()].sort().map(path => {
-      const data = this.#read(this.#paths.get(path))
+      const from = this.#paths.get(path)
+      const data = Buffer.isBuffer(from) ? from : this.#read(from, size => atMost(file, size, `${path} is`))
       bytes += data.length
-      if (bytes > maxBytes) throw new TooLarge(`The files are together more than ${maxBytes / 1024 / 1024} MB, the most the portal takes`)
+      atMost(unpacked, bytes, 'The files are together')
+      if (TEXT.has(extname(path).toLowerCase())) textBytes += data.length
+      atMost(text, textBytes, 'The Markdown, JSON, YAML and SVG files are together')
       return { path, data }
     })
   }
@@ -168,10 +185,12 @@ export class Files {
     return stat.isSymbolicLink() ? 'link' : stat.isDirectory() ? 'folder' : stat.isFile() ? 'file' : 'other'
   }
 
-  #read(path) {
+  #read(path, checkSize = () => {}) {
     const file = openSync(join(this.#root, path), constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
     try {
-      if (!fstatSync(file).isFile()) throw new Error(`${path} is not a file`)
+      const stat = fstatSync(file)
+      if (!stat.isFile()) throw new Error(`${path} is not a file`)
+      checkSize(stat.size)
       return readFileSync(file)
     } finally {
       closeSync(file)
@@ -180,3 +199,7 @@ export class Files {
 }
 
 export class TooLarge extends Error {}
+
+function atMost(limit, size, what) {
+  if (size > limit) throw new TooLarge(`${what} more than ${limit / 1024 / 1024} MB, the most the portal takes`)
+}

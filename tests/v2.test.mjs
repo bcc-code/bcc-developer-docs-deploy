@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
 import { cpSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -244,6 +245,29 @@ test('more files than the portal takes are refused before they are sent', async 
   assert.equal(code, 1)
   assert.match(log, /more than 5000 files/)
   assert.equal(sent.length, 0)
+})
+
+const MB = 1024 * 1024
+/** Bytes that a zip cannot make smaller. */
+const noise = size => randomBytes(size)
+
+for (const [what, files, message] of [
+  ['one file over 10 MB', { 'docs/a.png': Buffer.alloc(10 * MB + 1) }, /^::error::docs\/a\.png is more than 10 MB, the most the portal takes$/m],
+  ['text over 8 MB together', { 'docs/a.md': Buffer.alloc(4 * MB, 'a'), 'docs/b.JSON': Buffer.alloc(2 * MB, 'a'), 'docs/c.svg': Buffer.alloc(2 * MB, 'a') }, /^::error::The Markdown, JSON, YAML and SVG files are together more than 8 MB/m],
+  ['files over 100 MB together', Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`docs/${i}.png`, Buffer.alloc(10 * MB)])), /^::error::The files are together more than 100 MB/m],
+  ['a zip over 25 MB', { 'docs/a.png': noise(9 * MB), 'docs/b.png': noise(9 * MB), 'docs/c.png': noise(9 * MB) }, /^::error::The zip is 28 MB, and the portal takes at most 25 MB$/m],
+]) {
+  test(`${what} is refused before it is sent`, async t => {
+    const { code, log, sent } = await publish(t, undefined, { 'portal.yaml': yaml(), ...files })
+    assert.equal(code, 1)
+    assert.match(log, message)
+    assert.equal(sent.length, 0)
+  })
+}
+
+test('what is just within the limits is sent', async t => {
+  const { code, log } = await publish(t, undefined, { 'portal.yaml': yaml(), 'docs/a.png': noise(10 * MB), 'docs/b.png': noise(10 * MB), 'docs/a.md': Buffer.alloc(8 * MB - yaml().length, 'a') })
+  assert.equal(code, 0, log)
 })
 
 test('check-only needs no token and sends nothing', async t => {

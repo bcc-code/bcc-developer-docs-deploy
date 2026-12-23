@@ -9,16 +9,21 @@ function redact(text) {
   return result;
 }
 var oneLine = (text) => redact(text).replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029]+/g, " ").trim();
+var withoutOldCommand = (text) => text.replaceAll("##[", "## [");
+var harmless = (text) => withoutOldCommand(oneLine(text)).replace(/^::/, ": :");
 function print(text) {
-  console.log(oneLine(text).replaceAll("##[", "## [").replace(/^::/, ": :"));
+  console.log(harmless(text));
 }
-var escapeData = (text) => oneLine(text).replaceAll("%", "%25").replaceAll("##[", "## [");
+function printYaml(text) {
+  for (const line of text.trimEnd().split("\n")) console.log(`  ${line.match(/^ */)[0]}${harmless(line)}`);
+}
+var escapeData = (text) => withoutOldCommand(oneLine(text).replaceAll("%", "%25"));
 var escapeProperty = (text) => escapeData(text).replaceAll(":", "%3A").replaceAll(",", "%2C");
-var place = ({ file, line }) => file ? `${file}${line ? `:${line}` : ""}` : "";
+var place = ({ file, line, input: input2 }) => input2 ? `Input ${input2}` : file ? `${file}${line ? `:${line}` : ""}` : "";
 function annotate(level, problem2, directory = "") {
   const file = problem2.file && `${directory}${problem2.file}`;
   const at = file ? ` file=${escapeProperty(file)}${problem2.line ? `,line=${Number(problem2.line)}` : ""}` : "";
-  console.log(`::${level}${at}::${escapeData(`${problem2.file ? `${place(problem2)}: ` : ""}${problem2.message}`)}`);
+  console.log(`::${level}${at}::${escapeData(`${place(problem2) && `${place(problem2)}: `}${problem2.message}`)}`);
 }
 
 // publish/src/files.mjs
@@ -6296,9 +6301,10 @@ var portal_schema_default = {
         additionalProperties: false,
         required: ["path", "title", "summary", "owner"],
         properties: {
-          path: { description: "an address: infrastructure, services, libraries or guides and a name (services/pdf), or applications, one of the areas organization, event, a-team, contributions and media, and a name (applications/event/event-planner). Names are lower case letters, digits and single hyphens", type: "string", pattern: "^((infrastructure|services|libraries|guides)/[a-z0-9]+(-[a-z0-9]+)*|applications/(organization|event|a-team|contributions|media)/[a-z0-9]+(-[a-z0-9]+)*|guides)$" },
+          path: { description: "an address: infrastructure, services, libraries or guides and a name (services/pdf), or applications, an area and a name (applications/event/event-planner). Names and areas are lower case letters, digits and single hyphens", type: "string", pattern: "^((infrastructure|services|libraries|guides)/[a-z0-9]+(-[a-z0-9]+)*|applications/[a-z0-9]+(-[a-z0-9]+)*/[a-z0-9]+(-[a-z0-9]+)*|guides)$" },
           title: { type: "string", minLength: 2, maxLength: 40 },
           summary: { type: "string", minLength: 3, maxLength: 60 },
+          group: { description: "the heading the box stands under on the map, such as Messages. For an application it is the area's name, and only needed when the area is new", type: "string", minLength: 2, maxLength: 30 },
           owner: { description: "the team, as in org-bcc-it-<team>: lower case letters, digits and hyphens", type: "string", pattern: "^[a-z][a-z0-9-]*$" },
           status: { enum: ["planned", "beta", "live", "legacy"], default: "live" },
           visibility: { enum: ["public", "member", "staff"], default: "member" },
@@ -6345,19 +6351,25 @@ var KNOWN = /* @__PURE__ */ new Set([
 ]);
 var MAX_LENGTH = 2e5;
 var TYPES = { object: "a group of fields", array: "a list", string: "text" };
-function readPortalYaml(text, file = "portal.yaml") {
-  if (text.length > MAX_LENGTH) return { problems: [{ file, line: 1, message: `is larger than ${MAX_LENGTH} characters` }] };
+function readPortalYaml(text, { fromInputs = false } = {}) {
+  const problems = [];
+  const report = (line, name, message) => problems.push(fromInputs ? { input: name, message } : { file: "portal.yaml", line, message: name ? `${name} ${message}` : message });
+  if (text.length > MAX_LENGTH) {
+    report(1, void 0, fromInputs ? `The inputs are together larger than ${MAX_LENGTH} characters` : `is larger than ${MAX_LENGTH} characters`);
+    return { problems };
+  }
   const lineCounter = new LineCounter();
   const document = parseDocument(text, { lineCounter });
-  const problems = [];
   const lineAt = (offset) => lineCounter.linePos(offset ?? 0).line || 1;
   const lineOf = (node) => lineAt(node?.range?.[0]);
-  const report = (line, message) => problems.push({ file, line, message });
-  for (const error of document.errors) report(lineAt(error.pos[0]), error.message.split("\n")[0].replace(/ at line \d+, column \d+:?$/, ""));
+  for (const error of document.errors) report(lineAt(error.pos[0]), void 0, error.message.split("\n")[0].replace(/ at line \d+, column \d+:?$/, ""));
   if (problems.length) return { problems };
-  if (!document.contents) return { problems: [{ file, line: 1, message: "is empty" }] };
+  if (!document.contents) {
+    report(1, void 0, "is empty");
+    return { problems };
+  }
   const anchored = (node) => {
-    report(lineOf(node), "anchors and aliases (& and *) are not supported; write the value out");
+    report(lineOf(node), void 0, "anchors and aliases (& and *) are not supported; write the value out");
     return visit.BREAK;
   };
   visit(document, { Alias: (_, node) => anchored(node), Value: (_, node) => node.anchor ? anchored(node) : void 0 });
@@ -6367,21 +6379,21 @@ function readPortalYaml(text, file = "portal.yaml") {
     if (rule.$ref) return check(node, rule.$ref.slice(2).split("/").reduce((at, key) => at[key], portal_schema_default), name, line);
     line = node?.range ? lineOf(node) : line;
     const type = isMap(node) ? "object" : isSeq(node) ? "array" : typeof node?.value;
-    if (rule.type && type !== rule.type) return report(line, `${name} must be ${TYPES[rule.type]}${type === "number" || type === "boolean" ? "; put it in quotes" : ""}`);
-    if ("const" in rule && node?.value !== rule.const) report(line, `${name} must be ${rule.const}`);
-    if (rule.enum && !rule.enum.includes(node?.value)) report(line, `${name} must be one of ${rule.enum.join(", ")}`);
+    if (rule.type && type !== rule.type) return report(line, name, `must be ${TYPES[rule.type]}${type === "number" || type === "boolean" ? "; put it in quotes" : ""}`);
+    if ("const" in rule && node?.value !== rule.const) report(line, name, `must be ${rule.const}`);
+    if (rule.enum && !rule.enum.includes(node?.value)) report(line, name, `must be one of ${rule.enum.join(", ")}`);
     if (type === "string") {
       const length = [...node.value].length;
-      if (length < rule.minLength) report(line, `${name} must be at least ${rule.minLength} characters`);
-      if (length > rule.maxLength) report(line, `${name} must be at most ${rule.maxLength} characters, and is ${length}`);
-      if (rule.pattern && !new RegExp(rule.pattern, "u").test(node.value)) report(line, `${name} must be ${rule.description ?? `text that matches ${rule.pattern}`}`);
+      if (length < rule.minLength) report(line, name, `must be at least ${rule.minLength} characters`);
+      if (length > rule.maxLength) report(line, name, `must be at most ${rule.maxLength} characters, and is ${length}`);
+      if (rule.pattern && !new RegExp(rule.pattern, "u").test(node.value)) report(line, name, `must be ${rule.description ?? `text that matches ${rule.pattern}`}`);
     }
     if (type === "array") {
-      if (node.items.length < rule.minItems) report(line, `${name} must have at least ${rule.minItems} entry`);
+      if (node.items.length < rule.minItems) report(line, name, `must have at least ${rule.minItems} entry`);
       const seen = /* @__PURE__ */ new Set();
       for (const item of node.items) {
         if (rule.uniqueItems && isScalar(item)) {
-          if (seen.has(item.value)) report(lineOf(item), `${name} has ${item.value} twice`);
+          if (seen.has(item.value)) report(lineOf(item), name, `has ${item.value} twice`);
           seen.add(item.value);
         }
         if (rule.items) check(item, rule.items, name === "items" ? "an item" : name, line);
@@ -6389,11 +6401,11 @@ function readPortalYaml(text, file = "portal.yaml") {
     }
     if (type === "object") {
       const keys = new Map(node.items.map((pair) => [String(pair.key?.value ?? pair.key), pair]));
-      for (const key of rule.required ?? []) if (!keys.has(key)) report(line, `${name} must have ${key}`);
+      for (const key of rule.required ?? []) if (!keys.has(key)) report(line, ...fromInputs ? [key, "is missing"] : [name, `must have ${key}`]);
       for (const [key, pair] of keys) {
         const known = rule.properties && Object.hasOwn(rule.properties, key);
         if (known) check(pair.value, rule.properties[key], key, lineOf(pair.key));
-        else if (rule.additionalProperties === false) report(lineOf(pair.key), `${name} cannot have ${key}; it can have ${Object.keys(rule.properties).join(", ")}`);
+        else if (rule.additionalProperties === false) report(lineOf(pair.key), name, `cannot have ${key}; it can have ${Object.keys(rule.properties).join(", ")}`);
       }
     }
   }
@@ -6407,7 +6419,7 @@ function readPortalYaml(text, file = "portal.yaml") {
   const used = /* @__PURE__ */ new Map();
   const once = (name, value, line) => {
     const key = `${name} ${value}`;
-    if (used.has(key)) report(line, `${key} is used by another item, on line ${used.get(key)}`);
+    if (used.has(key)) report(line, name, `${value} is used by another item, on line ${used.get(key)}`);
     else used.set(key, line);
   };
   for (const { path, line, docs, docsLine } of items) {
@@ -6419,6 +6431,7 @@ function readPortalYaml(text, file = "portal.yaml") {
 
 // publish/src/files.mjs
 var PUBLISHED = /* @__PURE__ */ new Set([".md", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".avif", ".json", ".yaml", ".yml"]);
+var TEXT = /* @__PURE__ */ new Set([".md", ".json", ".yaml", ".yml", ".svg"]);
 var VUEPRESS_CONFIGURATION = /(^|\/)\.vuepress\/config\.[cm]?[jt]s$/;
 var FOR_AGENTS = /* @__PURE__ */ new Set(["claude.md", "agents.md"]);
 var NOT_THE_REPOSITORYS_OWN = /* @__PURE__ */ new Set([".git", "node_modules"]);
@@ -6433,7 +6446,7 @@ var Files = class {
   #root;
   #maxFiles;
   #paths = /* @__PURE__ */ new Map();
-  // The path in the zip, and where in the repository the file is.
+  // The path in the zip, and where in the repository the file is, or its content when it is in no file.
   #visited = 0;
   #folders = [];
   problems = [];
@@ -6445,6 +6458,9 @@ var Files = class {
   get count() {
     return this.#paths.size;
   }
+  get hasManifest() {
+    return this.#kindOf("portal.yaml") !== "missing";
+  }
   /** Adds portal.yaml and what it names. Answers its items, or nothing when the repository has no portal.yaml. */
   addManifest() {
     const kind = this.#kindOf("portal.yaml");
@@ -6453,13 +6469,19 @@ var Files = class {
       this.problems.push({ file: "portal.yaml", message: "must be a file, not a link or a folder" });
       return [];
     }
-    const { manifest, problems } = readPortalYaml(this.#read("portal.yaml").toString("utf8"));
+    const text = this.#read("portal.yaml").toString("utf8");
+    return this.#addItems(readPortalYaml(text), "portal.yaml", (_, line) => ({ file: "portal.yaml", line }));
+  }
+  /** The same for a portal.yaml that was written from the action's inputs, and is in the zip only. */
+  addWrittenManifest(text) {
+    return this.#addItems(readPortalYaml(text, { fromInputs: true }), Buffer.from(text), (input2) => ({ input: input2 }));
+  }
+  #addItems({ manifest, problems }, content, at) {
     this.problems.push(...problems);
     if (!manifest) return [];
-    this.#paths.set("portal.yaml", "portal.yaml");
-    const at = (line) => ({ file: "portal.yaml", line });
-    for (const { docs, docsLine } of manifest.items) if (docs !== void 0) this.addDocs(docs, at(docsLine));
-    for (const { openapi, openapiLine } of manifest.items) for (const file of openapi) this.addFile(file, at(openapiLine));
+    this.#paths.set("portal.yaml", content);
+    for (const { docs, docsLine } of manifest.items) if (docs !== void 0) this.addDocs(docs, at("docs", docsLine));
+    for (const { openapi, openapiLine } of manifest.items) for (const file of openapi) this.addFile(file, at("openapi", openapiLine));
     return manifest.items;
   }
   /** The `docs` of an item: a folder, or one Markdown file. */
@@ -6487,12 +6509,16 @@ var Files = class {
     else this.#paths.set(file, file);
   }
   /** The files with their content, sorted, so the same documentation always gives the same zip. */
-  read(maxBytes) {
+  read({ unpacked, text, file }) {
     let bytes = 0;
+    let textBytes = 0;
     return [...this.#paths.keys()].sort().map((path) => {
-      const data = this.#read(this.#paths.get(path));
+      const from = this.#paths.get(path);
+      const data = Buffer.isBuffer(from) ? from : this.#read(from, (size) => atMost(file, size, `${path} is`));
       bytes += data.length;
-      if (bytes > maxBytes) throw new TooLarge(`The files are together more than ${maxBytes / 1024 / 1024} MB, the most the portal takes`);
+      atMost(unpacked, bytes, "The files are together");
+      if (TEXT.has(extname(path).toLowerCase())) textBytes += data.length;
+      atMost(text, textBytes, "The Markdown, JSON, YAML and SVG files are together");
       return { path, data };
     });
   }
@@ -6561,10 +6587,13 @@ var Files = class {
     if (!stat) return "missing";
     return stat.isSymbolicLink() ? "link" : stat.isDirectory() ? "folder" : stat.isFile() ? "file" : "other";
   }
-  #read(path) {
+  #read(path, checkSize = () => {
+  }) {
     const file = openSync(join(this.#root, path), constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
     try {
-      if (!fstatSync(file).isFile()) throw new Error(`${path} is not a file`);
+      const stat = fstatSync(file);
+      if (!stat.isFile()) throw new Error(`${path} is not a file`);
+      checkSize(stat.size);
       return readFileSync(file);
     } finally {
       closeSync(file);
@@ -6573,11 +6602,15 @@ var Files = class {
 };
 var TooLarge = class extends Error {
 };
+function atMost(limit, size, what) {
+  if (size > limit) throw new TooLarge(`${what} more than ${limit / 1024 / 1024} MB, the most the portal takes`);
+}
 
 // publish/src/portal.mjs
+var MB = 1024 * 1024;
 var MAX_FILES = 5e3;
-var MAX_UNPACKED = 200 * 1024 * 1024;
-var MAX_PACKED = 50 * 1024 * 1024;
+var MAX_PACKED = 25 * MB;
+var MAX_READ = { unpacked: 100 * MB, text: 8 * MB, file: 10 * MB };
 function portalOrigin(address) {
   let url;
   try {
@@ -6728,7 +6761,7 @@ async function outcome() {
   list2(files.warnings);
   list2(files.problems);
   if (files.problems.length) return "not published, because of the lines above. This job is not affected.";
-  const body = zip(files.read(MAX_UNPACKED));
+  const body = zip(files.read(MAX_READ));
   if (body.length > MAX_PACKED) return "not published, the zip is too large. This job is not affected.";
   const answer = await send(origin, await askForToken(origin, signal), body, signal);
   list2(answer.problems);
@@ -6742,6 +6775,46 @@ function list2(problems) {
 // publish/src/publish.mjs
 import { resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
+
+// publish/src/inputs.mjs
+var TEXTS = ["path", "title", "summary", "owner", "group", "status", "visibility", "docs"];
+var LISTS = ["openapi", "telemetry", "uses"];
+function readInputs(input2) {
+  const values = {};
+  for (const name of TEXTS) if (input2(name)) values[name] = input2(name);
+  for (const name of LISTS) {
+    const lines = input2(name).split(/[\r\n]+/).map((line) => line.trim()).filter(Boolean);
+    if (lines.length) values[name] = lines;
+  }
+  return values;
+}
+var UNSEEN = /[\p{C}\p{Zl}\p{Zp}]/u;
+function writePortalYaml(values) {
+  const document = new Document({ version: 1, items: [values] });
+  visit(document, {
+    Scalar(_, node) {
+      if (typeof node.value === "string" && UNSEEN.test(node.value)) node.type = "QUOTE_DOUBLE";
+    }
+  });
+  const text = document.toString({ lineWidth: 0, doubleQuotedAsJSON: true });
+  return text.replace(new RegExp(`(?!\\n)${UNSEEN.source}`, "gu"), (character) => {
+    const code = character.codePointAt(0).toString(16);
+    return code.length > 4 ? `\\U${code.padStart(8, "0")}` : `\\u${code.padStart(4, "0")}`;
+  });
+}
+var ITEM = [
+  "path: services/pdf        # services, libraries or infrastructure and a name, or applications/<area>/<name>",
+  "title: PDF",
+  "summary: PDF from HTML    # at most 60 characters",
+  "owner: core               # the team, as in org-bcc-it-<team>",
+  "docs: docs                # the folder with Markdown"
+];
+var EXAMPLES = [
+  ["Either give the values as inputs of the step in the workflow:", ["- uses: bcc-code/bcc-developer-docs-deploy/publish@v2", "  with:", ...ITEM.map((line) => `    ${line}`)].join("\n")],
+  ["Or put them in a portal.yaml in the root of the repository:", ["version: 1", "items:", ...ITEM.map((line, i) => `  ${i ? " " : "-"} ${line}`)].join("\n")]
+];
+
+// publish/src/publish.mjs
 var ATTEMPTS = 3;
 var LONGEST_WAIT = 60;
 var REQUEST_LIMIT = 12e4;
@@ -6756,13 +6829,30 @@ async function publish() {
     return 1;
   };
   const files = new Files(resolve(workspace, directory || "."), MAX_FILES);
-  const items = files.addManifest();
-  if (!items) return fail("There is no portal.yaml. Check the repository out before this step (actions/checkout), and add a portal.yaml in its root");
+  const values = readInputs(input);
+  const names = Object.keys(values);
+  const fromInputs = names.length > 0;
+  if (fromInputs && files.hasManifest) return fail(`This repository has a portal.yaml, and this step gives ${names.join(", ")} as input too. Remove ${names.length === 1 ? "that input" : "those inputs"}, or remove portal.yaml`);
+  if (!fromInputs && !files.hasManifest) {
+    for (const [what2, example] of EXAMPLES) {
+      print(what2);
+      printYaml(example);
+    }
+    return fail("There is no portal.yaml, and the step has no inputs that say what to publish. The log above shows an example of each. If the repository has a portal.yaml, check it out before this step (actions/checkout)");
+  }
+  let items;
+  if (fromInputs) {
+    const text = writePortalYaml(values);
+    print("The portal.yaml made of the inputs:");
+    printYaml(text);
+    items = files.addWrittenManifest(text);
+  } else items = files.addManifest();
+  const source = fromInputs ? "The inputs are" : "portal.yaml is";
   for (const warning of files.warnings) annotate("warning", warning, inWorkspace);
-  if (files.problems.length) return fail("portal.yaml is not right, and nothing was sent", files.problems);
+  if (files.problems.length) return fail(`${source} not right, and nothing was sent`, files.problems);
   let body;
   try {
-    body = zip(files.read(MAX_UNPACKED));
+    body = zip(files.read(MAX_READ));
   } catch (error) {
     if (error instanceof TooLarge) return fail(error.message);
     throw error;
@@ -6772,7 +6862,7 @@ async function publish() {
   const checkOnly = input("check-only").toLowerCase();
   if (!["", "true", "false"].includes(checkOnly)) return fail("check-only must be true or false");
   if (checkOnly === "true") {
-    print(`portal.yaml is right: ${what}. Only checked, nothing was sent.`);
+    print(`${source} right: ${what}. Only checked, nothing was sent.`);
     return 0;
   }
   const origin = portalOrigin(input("portal-url"));
@@ -6790,6 +6880,7 @@ async function publish() {
       answer = { message: `Could not publish: ${reasonOf(error)}`, problems: [] };
       again = 2 * attempt;
     }
+    if (fromInputs) answer.problems = answer.problems.map((problem2) => problem2.file === "portal.yaml" ? { message: `The inputs: ${problem2.message}` } : problem2);
     if (answer.published) {
       for (const warning of answer.problems) annotate("warning", warning, inWorkspace);
       print(`${answer.message}.`);
@@ -6802,13 +6893,17 @@ async function publish() {
 }
 
 // publish/src/index.mjs
+async function exit(code) {
+  await new Promise((done) => process.stdout.write("", done));
+  process.exit(code);
+}
 if (process.argv[2] === "mirror") {
   await mirror();
-  process.exit(0);
+  await exit(0);
 }
 try {
-  process.exit(await publish());
+  await exit(await publish());
 } catch (error) {
   annotate("error", { message: `Could not publish: ${error.message}` });
-  process.exit(1);
+  await exit(1);
 }
