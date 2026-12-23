@@ -27,7 +27,9 @@ jobs:
       - name: Resolve version
         id: vars
         run: |
-          echo "TAG_NAME=$(git describe --tags --abbrev=0)" >> $GITHUB_ENV
+          # The pushed tag itself: v1 and v2 can be on the same commit, and describe would name either.
+          if [ "$GITHUB_REF_TYPE" = tag ]; then tag=$GITHUB_REF_NAME; else tag=$(git describe --tags --abbrev=0); fi
+          echo "TAG_NAME=$tag" >> "$GITHUB_ENV"
 
       - name: Release
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
