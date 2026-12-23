@@ -40,6 +40,10 @@ GitHub Actions that publish a repository's documentation to the [BCC developer p
    permissions:
      contents: read
 
+   concurrency:
+     group: publish-documentation-${{ github.ref }}
+     cancel-in-progress: true       # the last push is the one that is published
+
    jobs:
      check:
        if: github.event_name == 'pull_request'
@@ -66,7 +70,9 @@ GitHub Actions that publish a repository's documentation to the [BCC developer p
 | `portal-url` | `https://developer.bcc.no` | Set it to the new portal's own address until that portal has taken over `developer.bcc.no` |
 | `directory` | `.` | Where the repository is checked out |
 
-**What is sent:** `portal.yaml`, the specifications it names, and the Markdown, images, JSON, YAML and VuePress configuration in its folders. `CLAUDE.md` and `AGENTS.md` are not sent. Links are never followed or sent: name the real folder in `portal.yaml`.
+**What is sent:** `portal.yaml`, the specifications it names, and the Markdown, images, JSON, YAML and VuePress configuration in its folders. What a link in a folder points to is sent too, when that is in the same repository.
+
+**What is never sent:** `CLAUDE.md`, `AGENTS.md`, `appsettings*.json`, `.git`, `node_modules`, and files and folders with a dot first in their name, except `.vuepress` and a docs folder you name yourself, such as `.docs`. `docs` cannot be the whole repository.
 
 **When the portal refuses it**, the job fails, nothing changes in the portal, and each mistake is an annotation with its file and line. Warnings don't fail the job.
 
@@ -80,21 +86,25 @@ v2 does not publish to today's portal, so wait until the new one has taken over,
 
 ## v1 and the new portal
 
-v1 can send the same documentation to the new portal after it has published to today's. It is off while `portal-url` in [action.yml](action.yml) is empty. When it is on, the step only writes to the log, takes a minute at most and never fails the job. It sends what `portal.yaml` names, or the folder in `docs-dir` when there is none.
-
-- **Try it in one repository:** use this repository's `main` with `portal-url` set.
-- **Turn it on for everyone who uses `@v1`:** set the default of `portal-url`, merge, and move the tag. Repositories that pinned a commit get it when they change the commit.
+v1 can send the same documentation to the new portal after it has published to today's. It is off while `portal-url` in [action.yml](action.yml) is empty. When it is on, the step only writes to the log, takes a minute at most and never fails the job. It sends what `portal.yaml` names, or the folder in `docs-dir` when there is none. A run with `env: sandbox` sends nothing there.
 
 ## Change an action
 
 - A merge to `main` reaches nobody: repositories use a tag or a commit. A tag reaches all who use it, at once.
 - `action.yml` is v1 and `publish/` is v2, on the same branch, so a tag has both. `bcc-developer-docs-deploy@v2` without `/publish` is still v1.
 - `pnpm install`, then `pnpm build` after a change in `publish/src`, and commit `publish/dist`. `pnpm test` runs both actions against a stand-in for GitHub and the portals.
-- `publish/portal.schema.json` is a copy of `plan/contracts/portal.schema.json` in `bcc-platform-portal`. Copy it again when it changes there.
+- `publish/portal.schema.json` is a copy of `plan/contracts/portal.schema.json` on `main` in `bcc-platform-portal`. Copy it when a change to it is merged there, not before.
+
+## For the owner
+
+- **Protect the `v*` tags** with a tag ruleset for this repository that lets only its owners create, move and delete them. Today everyone with write access can move `v1`, and with it change what runs in the repositories that use it, with their tokens.
+- **Try it in one repository:** use this repository's `main` with `portal-url` set.
+- **Turn it on for everyone who uses `@v1`:** set the default of `portal-url`, merge, and move the tag. Repositories that pinned a commit get it when they change the commit.
 
 Publish a tag, new or moved, when the change on `main` is tested:
 
 ```sh
+git fetch origin
 git tag --force v2 origin/main
 git push --force origin v2
 ```
