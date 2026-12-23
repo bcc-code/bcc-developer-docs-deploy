@@ -40,14 +40,55 @@ test('the same files give the same zip, and names keep their letters', async t =
   assert.deepEqual(unzipped(first.sent[0].body, t).names, ['docs/b.md', 'docs/språk æøå.md', 'portal.yaml'])
 })
 
-test('a link in a folder is never sent, wherever it points', async t => {
-  const outside = folder(t, { 'secret.md': 'secret', 'folder/a.md': 'secret' })
-  const { code, log, sent } = await publish(t, undefined, { 'portal.yaml': yaml(), 'docs/a.md': '# A', 'guide/b.md': '# B' }, {
-    links: { 'docs/secret.md': join(outside, 'secret.md'), 'docs/folder': join(outside, 'folder'), 'docs/inside': '../guide', 'docs/config.json': '../.git/config', 'docs/loop': '.' },
-  })
+test('what a link to another place in the repository points to is sent as files at the path of the link', async t => {
+  const { code, log, sent } = await publish(t, undefined, {
+    'portal.yaml': yaml(), 'docs/a.md': '# A', 'README.md': 'root', 'guide/b.md': '# B', 'guide/sub/c.png': 'c', 'guide/.hidden.md': 'x', 'other/d.md': '# D',
+  }, { links: { 'docs/guide': '../guide', 'docs/README.md': '../README.md', 'guide/other': '../other', 'docs/twice': 'guide/sub' } })
   assert.equal(code, 0, log)
-  assert.deepEqual(unzipped(sent[0].body, t).names, ['docs/a.md', 'portal.yaml'])
-  assert.match(log, /::warning file=docs\/inside::docs\/inside: is a link and is left out/)
+  const { names, kinds, read } = unzipped(sent[0].body, t)
+  assert.deepEqual(names, ['docs/README.md', 'docs/a.md', 'docs/guide/b.md', 'docs/guide/other/d.md', 'docs/guide/sub/c.png', 'docs/twice/c.png', 'portal.yaml'])
+  assert.deepEqual([...new Set(kinds)], ['-'])
+  assert.equal(read('docs/README.md'), 'root')
+  assert.doesNotMatch(log, /::warning/)
+})
+
+test('a link is left out with a warning when it leads outside, to something never sent, round in a circle or nowhere', async t => {
+  const outside = folder(t, { 'secret.md': 'secret', 'folder/a.md': 'secret' })
+  const files = {
+    'portal.yaml': yaml(), 'docs/a.md': '# A', 'docs/sub/b.md': '# B', '.git/config.json': '{}', '.git/hooks/a.md': 'x', 'node_modules/p/a.md': 'x',
+    '.github/a.yml': 'a: 1', 'api/appsettings.json': '{}', 'api/key.txt': 'x', 'loop/c.md': '# C',
+  }
+  const left = {
+    'docs/secret.md': join(outside, 'secret.md'), 'docs/folder': join(outside, 'folder'), 'docs/chain': '../out', 'docs/config.json': '../.git/config.json',
+    'docs/hooks': '../.git/hooks', 'docs/package': '../node_modules/p', 'docs/workflows': '../.github', 'docs/settings.json': '../api/appsettings.json',
+    'docs/key.md': '../api/key.txt', 'docs/self': '.', 'docs/root': '..', 'docs/sub/up': '..', 'docs/gone.md': 'missing.md', 'docs/ring.md': 'ring.md',
+  }
+  const { code, log, sent } = await publish(t, undefined, files, { links: { ...left, out: outside, 'docs/loop': '../loop', 'loop/back': '../docs' } })
+  assert.equal(code, 0, log)
+  assert.deepEqual(unzipped(sent[0].body, t).names, ['docs/a.md', 'docs/loop/c.md', 'docs/sub/b.md', 'portal.yaml'])
+  for (const link of [...Object.keys(left), 'docs/loop/back']) assert.ok(log.includes(`::warning file=${link}::${link}: is a link and is left out`), `${link}\n${log}`)
+})
+
+test('links that multiply the files are stopped at the limit', async t => {
+  const files = { 'portal.yaml': yaml(), 'docs/a.md': 'a' }
+  const links = { 'docs/l': '../f0' }
+  for (let i = 0; i < 30; i++) {
+    files[`f${i}/a.md`] = 'a'
+    if (i < 29) for (const side of ['x', 'y']) links[`f${i}/${side}`] = `../f${i + 1}`
+  }
+  const { code, log, sent, seconds } = await publish(t, undefined, files, { links })
+  assert.equal(code, 1)
+  assert.match(log, /more than 5000 files/)
+  assert.equal(sent.length, 0)
+  assert.ok(seconds < 10, `${seconds} s`)
+})
+
+test('links that multiply empty folders are stopped too', async t => {
+  const links = { 'docs/l': '../f0' }
+  for (let i = 0; i < 30; i++) for (const side of ['x', 'y']) links[`f${i}/${side}`] = `../f${i + 1}`
+  const { code, log } = await publish(t, undefined, { 'portal.yaml': yaml(), 'docs/a.md': 'a', 'f30/a.txt': 'x' }, { links })
+  assert.equal(code, 1)
+  assert.match(log, /too many files and folders/)
 })
 
 for (const [what, rest, links, message] of [
@@ -65,7 +106,7 @@ for (const [what, rest, links, message] of [
   ['a specification in node_modules', 'openapi: [node_modules/a/docs/a.json]', {}, /portal\.yaml:7: node_modules\/a\/docs\/a\.json is never published/],
   ['a specification with a dot first', 'openapi: [.secrets.json]', {}, /portal\.yaml:7: \.secrets\.json is never published/],
   ['application settings as a specification', 'openapi: [api/appsettings.Production.json]', {}, /portal\.yaml:7: api\/appsettings\.Production\.json is never published/],
-  ['a folder with nothing but links', 'docs: guide', { 'guide/a.md': '../README.md' }, /portal\.yaml:7: guide has nothing to publish/],
+  ['a folder with nothing but links to elsewhere', 'docs: guide', { 'guide/a.md': '/etc/hosts' }, /portal\.yaml:7: guide has nothing to publish/],
   ['a file in the place of a folder', 'docs: README.md', {}, /portal\.yaml:7: README\.md is not a folder/],
   ['a specification of another type', 'openapi: [README.md]', {}, /portal\.yaml:7: README\.md must be a \.json/],
 ]) {
@@ -184,7 +225,7 @@ test('more files than the portal takes are refused before they are sent', async 
   for (let i = 0; i < 5000; i++) files[`docs/${i}.md`] = ''
   const { code, log, sent } = await publish(t, undefined, files)
   assert.equal(code, 1)
-  assert.match(log, /5001 files/)
+  assert.match(log, /more than 5000 files/)
   assert.equal(sent.length, 0)
 })
 

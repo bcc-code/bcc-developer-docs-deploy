@@ -23,7 +23,7 @@ function annotate(level, problem2, directory = "") {
 
 // publish/src/files.mjs
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync } from "node:fs";
-import { extname, join, posix as posix2 } from "node:path";
+import { extname, join, posix as posix2, relative, sep } from "node:path";
 
 // publish/src/portal-yaml.mjs
 import { posix } from "node:path";
@@ -3462,10 +3462,10 @@ function resolveBlockMap({ composeNode: composeNode2, composeEmptyNode: composeE
   let offset = bm.offset;
   let commentEnd = null;
   for (const collItem of bm.items) {
-    const { start, key, sep, value } = collItem;
+    const { start, key, sep: sep2, value } = collItem;
     const keyProps = resolveProps(start, {
       indicator: "explicit-key-ind",
-      next: key ?? sep?.[0],
+      next: key ?? sep2?.[0],
       offset,
       onError,
       parentIndent: bm.indent,
@@ -3479,7 +3479,7 @@ function resolveBlockMap({ composeNode: composeNode2, composeEmptyNode: composeE
         else if ("indent" in key && key.indent !== bm.indent)
           onError(offset, "BAD_INDENT", startColMsg);
       }
-      if (!keyProps.anchor && !keyProps.tag && !sep) {
+      if (!keyProps.anchor && !keyProps.tag && !sep2) {
         commentEnd = keyProps.end;
         if (keyProps.comment) {
           if (map2.comment)
@@ -3503,7 +3503,7 @@ function resolveBlockMap({ composeNode: composeNode2, composeEmptyNode: composeE
     ctx.atKey = false;
     if (mapIncludes(ctx, map2.items, keyNode))
       onError(keyStart, "DUPLICATE_KEY", "Map keys must be unique");
-    const valueProps = resolveProps(sep ?? [], {
+    const valueProps = resolveProps(sep2 ?? [], {
       indicator: "map-value-ind",
       next: value,
       offset: keyNode.range[2],
@@ -3519,7 +3519,7 @@ function resolveBlockMap({ composeNode: composeNode2, composeEmptyNode: composeE
         if (ctx.options.strict && keyProps.start < valueProps.found.offset - 1024)
           onError(keyNode.range, "KEY_OVER_1024_CHARS", "The : indicator must be at most 1024 chars after the start of an implicit block mapping key");
       }
-      const valueNode = value ? composeNode2(ctx, value, valueProps, onError) : composeEmptyNode2(ctx, offset, sep, null, valueProps, onError);
+      const valueNode = value ? composeNode2(ctx, value, valueProps, onError) : composeEmptyNode2(ctx, offset, sep2, null, valueProps, onError);
       if (ctx.schema.compat)
         flowIndentCheck(bm.indent, value, onError);
       offset = valueNode.range[2];
@@ -3595,7 +3595,7 @@ function resolveEnd(end, offset, reqSpace, onError) {
   let comment = "";
   if (end) {
     let hasSpace = false;
-    let sep = "";
+    let sep2 = "";
     for (const token of end) {
       const { source, type } = token;
       switch (type) {
@@ -3609,13 +3609,13 @@ function resolveEnd(end, offset, reqSpace, onError) {
           if (!comment)
             comment = cb;
           else
-            comment += sep + cb;
-          sep = "";
+            comment += sep2 + cb;
+          sep2 = "";
           break;
         }
         case "newline":
           if (comment)
-            sep += source;
+            sep2 += source;
           hasSpace = true;
           break;
         default:
@@ -3644,18 +3644,18 @@ function resolveFlowCollection({ composeNode: composeNode2, composeEmptyNode: co
   let offset = fc.offset + fc.start.source.length;
   for (let i = 0; i < fc.items.length; ++i) {
     const collItem = fc.items[i];
-    const { start, key, sep, value } = collItem;
+    const { start, key, sep: sep2, value } = collItem;
     const props = resolveProps(start, {
       flow: fcName,
       indicator: "explicit-key-ind",
-      next: key ?? sep?.[0],
+      next: key ?? sep2?.[0],
       offset,
       onError,
       parentIndent: fc.indent,
       startOnNewline: false
     });
     if (!props.found) {
-      if (!props.anchor && !props.tag && !sep && !value) {
+      if (!props.anchor && !props.tag && !sep2 && !value) {
         if (i === 0 && props.comma)
           onError(props.comma, "UNEXPECTED_TOKEN", `Unexpected , in ${fcName}`);
         else if (i < fc.items.length - 1)
@@ -3709,8 +3709,8 @@ function resolveFlowCollection({ composeNode: composeNode2, composeEmptyNode: co
         }
       }
     }
-    if (!isMap2 && !sep && !props.found) {
-      const valueNode = value ? composeNode2(ctx, value, props, onError) : composeEmptyNode2(ctx, props.end, sep, null, props, onError);
+    if (!isMap2 && !sep2 && !props.found) {
+      const valueNode = value ? composeNode2(ctx, value, props, onError) : composeEmptyNode2(ctx, props.end, sep2, null, props, onError);
       coll.items.push(valueNode);
       offset = valueNode.range[2];
       if (isBlock(value))
@@ -3722,7 +3722,7 @@ function resolveFlowCollection({ composeNode: composeNode2, composeEmptyNode: co
       if (isBlock(key))
         onError(keyNode.range, "BLOCK_IN_FLOW", blockMsg);
       ctx.atKey = false;
-      const valueProps = resolveProps(sep ?? [], {
+      const valueProps = resolveProps(sep2 ?? [], {
         flow: fcName,
         indicator: "map-value-ind",
         next: value,
@@ -3733,8 +3733,8 @@ function resolveFlowCollection({ composeNode: composeNode2, composeEmptyNode: co
       });
       if (valueProps.found) {
         if (!isMap2 && !props.found && ctx.options.strict) {
-          if (sep)
-            for (const st of sep) {
+          if (sep2)
+            for (const st of sep2) {
               if (st === valueProps.found)
                 break;
               if (st.type === "newline") {
@@ -3751,7 +3751,7 @@ function resolveFlowCollection({ composeNode: composeNode2, composeEmptyNode: co
         else
           onError(valueProps.start, "MISSING_CHAR", `Missing , or : between ${fcName} items`);
       }
-      const valueNode = value ? composeNode2(ctx, value, valueProps, onError) : valueProps.found ? composeEmptyNode2(ctx, valueProps.end, sep, null, valueProps, onError) : null;
+      const valueNode = value ? composeNode2(ctx, value, valueProps, onError) : valueProps.found ? composeEmptyNode2(ctx, valueProps.end, sep2, null, valueProps, onError) : null;
       if (valueNode) {
         if (isBlock(value))
           onError(valueNode.range, "BLOCK_IN_FLOW", blockMsg);
@@ -3911,7 +3911,7 @@ function resolveBlockScalar(ctx, scalar, onError) {
       chompStart = i + 1;
   }
   let value = "";
-  let sep = "";
+  let sep2 = "";
   let prevMoreIndented = false;
   for (let i = 0; i < contentStart; ++i)
     value += lines[i][0].slice(trimIndent) + "\n";
@@ -3928,24 +3928,24 @@ function resolveBlockScalar(ctx, scalar, onError) {
       indent = "";
     }
     if (type === Scalar.BLOCK_LITERAL) {
-      value += sep + indent.slice(trimIndent) + content;
-      sep = "\n";
+      value += sep2 + indent.slice(trimIndent) + content;
+      sep2 = "\n";
     } else if (indent.length > trimIndent || content[0] === "	") {
-      if (sep === " ")
-        sep = "\n";
-      else if (!prevMoreIndented && sep === "\n")
-        sep = "\n\n";
-      value += sep + indent.slice(trimIndent) + content;
-      sep = "\n";
+      if (sep2 === " ")
+        sep2 = "\n";
+      else if (!prevMoreIndented && sep2 === "\n")
+        sep2 = "\n\n";
+      value += sep2 + indent.slice(trimIndent) + content;
+      sep2 = "\n";
       prevMoreIndented = true;
     } else if (content === "") {
-      if (sep === "\n")
+      if (sep2 === "\n")
         value += "\n";
       else
-        sep = "\n";
+        sep2 = "\n";
     } else {
-      value += sep + content;
-      sep = " ";
+      value += sep2 + content;
+      sep2 = " ";
       prevMoreIndented = false;
     }
   }
@@ -4120,25 +4120,25 @@ function unfoldLines(source) {
     trimBoth = /^[ \t]+|[ \t]+$/g;
   }
   let res = match[1].replace(trimEnd, "");
-  let sep = " ";
+  let sep2 = " ";
   let pos = line.lastIndex;
   while (match = line.exec(source)) {
     const lm = match[1].replace(trimBoth, "");
     if (lm === "") {
-      if (sep === "\n")
-        res += sep;
+      if (sep2 === "\n")
+        res += sep2;
       else
-        sep = "\n";
+        sep2 = "\n";
     } else {
-      res += sep + lm;
-      sep = " ";
+      res += sep2 + lm;
+      sep2 = " ";
     }
     pos = line.lastIndex;
   }
   const last = /[ \t]*(.*)/sy;
   last.lastIndex = pos;
   match = last.exec(source);
-  return res + sep + (match?.[1] ?? "");
+  return res + sep2 + (match?.[1] ?? "");
 }
 function doubleQuotedValue(source, onError) {
   let res = "";
@@ -5755,18 +5755,18 @@ var Parser = class {
     if (this.type === "map-value-ind") {
       const prev = getPrevProps(this.peek(2));
       const start = getFirstKeyStartProps(prev);
-      let sep;
+      let sep2;
       if (scalar.end) {
-        sep = scalar.end;
-        sep.push(this.sourceToken);
+        sep2 = scalar.end;
+        sep2.push(this.sourceToken);
         delete scalar.end;
       } else
-        sep = [this.sourceToken];
+        sep2 = [this.sourceToken];
       const map2 = {
         type: "block-map",
         offset: scalar.offset,
         indent: scalar.indent,
-        items: [{ start, key: scalar, sep }]
+        items: [{ start, key: scalar, sep: sep2 }]
       };
       this.onKeyLine = true;
       this.stack[this.stack.length - 1] = map2;
@@ -5919,15 +5919,15 @@ var Parser = class {
             } else if (isFlowToken(it.key) && !includesToken(it.sep, "newline")) {
               const start2 = getFirstKeyStartProps(it.start);
               const key = it.key;
-              const sep = it.sep;
-              sep.push(this.sourceToken);
+              const sep2 = it.sep;
+              sep2.push(this.sourceToken);
               delete it.key;
               delete it.sep;
               this.stack.push({
                 type: "block-map",
                 offset: this.offset,
                 indent: this.indent,
-                items: [{ start: start2, key, sep }]
+                items: [{ start: start2, key, sep: sep2 }]
               });
             } else if (start.length > 0) {
               it.sep = it.sep.concat(start, this.sourceToken);
@@ -6121,13 +6121,13 @@ var Parser = class {
         const prev = getPrevProps(parent);
         const start = getFirstKeyStartProps(prev);
         fixFlowSeqItems(fc);
-        const sep = fc.end.splice(1, fc.end.length);
-        sep.push(this.sourceToken);
+        const sep2 = fc.end.splice(1, fc.end.length);
+        sep2.push(this.sourceToken);
         const map2 = {
           type: "block-map",
           offset: fc.offset,
           indent: fc.indent,
-          items: [{ start, key: fc, sep }]
+          items: [{ start, key: fc, sep: sep2 }]
         };
         this.onKeyLine = true;
         this.stack[this.stack.length - 1] = map2;
@@ -6427,13 +6427,19 @@ var isNeverSent = (name) => {
   return lower.startsWith(".") && lower !== ".vuepress" || NOT_THE_REPOSITORYS_OWN.has(lower) || /^appsettings.*\.json$/.test(lower);
 };
 var isPublished = (path) => !FOR_AGENTS.has(posix2.basename(path).toLowerCase()) && (PUBLISHED.has(extname(path).toLowerCase()) || VUEPRESS_CONFIGURATION.test(path));
+var isIn = (path, folder) => folder === "" || path === folder || path.startsWith(`${folder}/`);
+var MAX_VISITED = 1e5;
 var Files = class {
   #root;
-  #paths = /* @__PURE__ */ new Set();
+  #maxFiles;
+  #paths = /* @__PURE__ */ new Map();
+  // The path in the zip, and where in the repository the file is.
+  #visited = 0;
   #folders = [];
   problems = [];
   warnings = [];
-  constructor(root) {
+  constructor(root, maxFiles) {
+    this.#maxFiles = maxFiles;
     this.#root = realpathSync(root);
   }
   get count() {
@@ -6450,7 +6456,7 @@ var Files = class {
     const { manifest, problems } = readPortalYaml(this.#read("portal.yaml").toString("utf8"));
     this.problems.push(...problems);
     if (!manifest) return [];
-    this.#paths.add("portal.yaml");
+    this.#paths.set("portal.yaml", "portal.yaml");
     const at = (line) => ({ file: "portal.yaml", line });
     for (const { docs, docsLine } of manifest.items) if (docs !== void 0) this.addFolder(docs, at(docsLine));
     for (const { openapi, openapiLine } of manifest.items) for (const file of openapi) this.addFile(file, at(openapiLine));
@@ -6460,7 +6466,7 @@ var Files = class {
     const folder = this.#inside(path, "folder", namedAt);
     if (folder === void 0) return;
     this.#folders.push(folder);
-    if (!this.#walk(folder)) this.problems.push({ ...namedAt, message: `${path} has nothing to publish` });
+    if (!this.#walk(folder, folder, [folder])) this.problems.push({ ...namedAt, message: `${path} has nothing to publish` });
   }
   addFile(path, namedAt = {}) {
     const file = this.#inside(path, "file", namedAt);
@@ -6469,34 +6475,60 @@ var Files = class {
     const rest = folder === void 0 ? file : file.slice(folder.length + 1);
     if (rest.split("/").some(isNeverSent)) this.problems.push({ ...namedAt, message: `${path} is never published` });
     else if (![".json", ".yaml", ".yml"].includes(extname(file).toLowerCase())) this.problems.push({ ...namedAt, message: `${path} must be a .json, .yaml or .yml file` });
-    else this.#paths.add(file);
+    else this.#paths.set(file, file);
   }
   /** The files with their content, sorted, so the same documentation always gives the same zip. */
-  read(maxFiles, maxBytes) {
-    if (this.count > maxFiles) throw new TooLarge(`There are ${this.count} files to publish, and the portal takes at most ${maxFiles}`);
+  read(maxBytes) {
     let bytes = 0;
-    return [...this.#paths].sort().map((path) => {
-      const data = this.#read(path);
+    return [...this.#paths.keys()].sort().map((path) => {
+      const data = this.#read(this.#paths.get(path));
       bytes += data.length;
       if (bytes > maxBytes) throw new TooLarge(`The files are together more than ${maxBytes / 1024 / 1024} MB, the most the portal takes`);
       return { path, data };
     });
   }
-  /** Adds what is in the folder, and answers how many files that was. */
-  #walk(folder) {
+  /**
+   * Adds what is in the folder `real` as if it were in `folder`, and answers how many files that was. `around` has the real
+   * folders this one is in, the named docs folder first.
+   */
+  #walk(folder, real, around) {
     let found = 0;
-    for (const entry of readdirSync(join(this.#root, folder), { withFileTypes: true })) {
-      const path = posix2.join(folder, entry.name);
+    for (const entry of readdirSync(join(this.#root, real), { withFileTypes: true })) {
+      if (++this.#visited > MAX_VISITED) throw new TooLarge("There are too many files and folders. Do links lead to the same folders again and again?");
       if (isNeverSent(entry.name)) continue;
-      if (/[\\\u0000-\u001f\u007f]/.test(entry.name)) this.warnings.push({ message: `${path} is left out because of the characters in its name` });
-      else if (entry.isSymbolicLink()) this.warnings.push({ file: path, message: "is a link and is left out. To publish what it points to, name that folder in portal.yaml" });
-      else if (entry.isDirectory()) found += this.#walk(path);
-      else if (entry.isFile() && isPublished(path)) {
-        this.#paths.add(path);
-        found++;
+      const path = posix2.join(folder, entry.name);
+      if (/[\\\u0000-\u001f\u007f]/.test(entry.name)) {
+        this.warnings.push({ message: `${path} is left out because of the characters in its name` });
+        continue;
       }
+      const target = entry.isSymbolicLink() ? this.#follow(posix2.join(real, entry.name), around) : { real: posix2.join(real, entry.name) };
+      const kind = target.real && this.#kindOf(target.real);
+      if (kind === "folder") found += this.#walk(path, target.real, [...around, target.real]);
+      else if (kind === "file" && isPublished(path)) {
+        if (isPublished(target.real)) {
+          this.#paths.set(path, target.real);
+          found++;
+        } else target.refused = "to a file that is never published";
+      }
+      if (target.refused) this.warnings.push({ file: path, message: `is a link and is left out, because it leads ${target.refused}` });
+      if (this.count > this.#maxFiles) throw new TooLarge(`There are more than ${this.#maxFiles} files to publish, the most the portal takes`);
     }
     return found;
+  }
+  /** Where in the repository a link ends, after every link on the way, or why it is not followed. */
+  #follow(link, around) {
+    let real;
+    try {
+      real = relative(this.#root, realpathSync(join(this.#root, link))).split(sep).join("/");
+    } catch {
+      return { refused: "nowhere" };
+    }
+    if (posix2.isAbsolute(real) || real === ".." || real.startsWith("../")) return { refused: "out of the repository" };
+    if (around.some((folder) => isIn(folder, real))) return { refused: "back to a folder it is in" };
+    const [named] = around;
+    const rest = isIn(real, named) ? real.slice(named.length + 1) : real;
+    if (rest.split("/").some(isNeverSent)) return { refused: "to something that is never published" };
+    return { real };
   }
   /** The path as the zip has it, when it is what it should be and is reached without a link. */
   #inside(path, wanted, namedAt) {
@@ -6681,12 +6713,12 @@ async function outcome() {
   if (!mayAskForToken()) return "skipped, this job has no id-token: write.";
   const origin = portalOrigin(process.env.PORTAL_URL);
   const signal = AbortSignal.timeout(Number(process.env.SECONDS_AT_MOST || 45) * 1e3);
-  const files = new Files(process.env.SOURCE_DIR);
+  const files = new Files(process.env.SOURCE_DIR, MAX_FILES);
   if (!files.addManifest()) files.addFolder(process.env.DOCS_DIR);
   list2(files.warnings);
   list2(files.problems);
   if (files.problems.length) return "not published, because of the lines above. This job is not affected.";
-  const body = zip(files.read(MAX_FILES, MAX_UNPACKED));
+  const body = zip(files.read(MAX_UNPACKED));
   if (body.length > MAX_PACKED) return "not published, the zip is too large. This job is not affected.";
   const answer = await send(origin, await askForToken(origin, signal), body, signal);
   list2(answer.problems);
@@ -6713,14 +6745,14 @@ async function publish() {
     annotate("error", { message });
     return 1;
   };
-  const files = new Files(resolve(workspace, directory || "."));
+  const files = new Files(resolve(workspace, directory || "."), MAX_FILES);
   const items = files.addManifest();
   if (!items) return fail("There is no portal.yaml. Check the repository out before this step (actions/checkout), and add a portal.yaml in its root");
   for (const warning of files.warnings) annotate("warning", warning, inWorkspace);
   if (files.problems.length) return fail("portal.yaml is not right, and nothing was sent", files.problems);
   let body;
   try {
-    body = zip(files.read(MAX_FILES, MAX_UNPACKED));
+    body = zip(files.read(MAX_UNPACKED));
   } catch (error) {
     if (error instanceof TooLarge) return fail(error.message);
     throw error;

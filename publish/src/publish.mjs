@@ -23,7 +23,7 @@ export async function publish() {
     return 1
   }
 
-  const files = new Files(resolve(workspace, directory || '.'))
+  const files = new Files(resolve(workspace, directory || '.'), MAX_FILES)
   const items = files.addManifest()
   if (!items) return fail('There is no portal.yaml. Check the repository out before this step (actions/checkout), and add a portal.yaml in its root')
   for (const warning of files.warnings) annotate('warning', warning, inWorkspace)
@@ -31,7 +31,7 @@ export async function publish() {
 
   let body
   try {
-    body = zip(files.read(MAX_FILES, MAX_UNPACKED))
+    body = zip(files.read(MAX_UNPACKED))
   } catch (error) {
     if (error instanceof TooLarge) return fail(error.message)
     throw error

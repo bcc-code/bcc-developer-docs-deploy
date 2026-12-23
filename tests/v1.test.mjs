@@ -170,12 +170,13 @@ test('a refusal is written in the log, without a command or a token of ours in i
   assert.match(step.log, /nothing changed: Not right \(400\)/)
 })
 
-test('links are not followed in v1 either', async t => {
+test('linked folders of the repository are sent, and links out of it are not', async t => {
   const server = await setUp(t)
-  const source = folder(t, { ...DOCS, 'guides/a.md': '# A' }, { 'docs/guides': '../guides' })
+  // As in bcc-platform-sdks. The old portal gets what the link out of the repository points to, as it does today.
+  const source = folder(t, { ...DOCS, 'libraries/docs/a.md': '# A' }, { 'docs/library': '../libraries/docs', 'docs/hosts.md': '/etc/hosts' })
   const run = await runV1(t, source, { oldPortal: server.address, environment: server.tokenEnvironment, inputs: { 'portal-url': server.address } })
-  assert.match(assertUnaffected(server, run).log, /docs\/guides is a link and is left out/)
-  assert.deepEqual(unzipped(server.to('new')[0].body, t).names, ['docs/README.md', 'docs/images/a.png'])
+  assert.match(assertUnaffected(server, run).log, /docs\/hosts\.md is a link and is left out/)
+  assert.deepEqual(unzipped(server.to('new')[0].body, t).names, ['docs/README.md', 'docs/images/a.png', 'docs/library/a.md'])
 })
 
 test('no input is part of a shell line', async t => {
