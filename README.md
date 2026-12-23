@@ -135,7 +135,7 @@ The action makes a `portal.yaml` of the inputs, shows it in the log and sends it
 | Input | Default | |
 |---|---|---|
 | `check-only` | `false` | Checks the inputs or `portal.yaml`, and the files they name. Needs no permission and sends nothing |
-| `portal-url` | `https://developer.bcc.no` | To try it out in the new portal's sandbox: `https://developer.sandbox.bcc.no` |
+| `portal-url` | `https://developer.bcc.no` | To try it out in the new portal's sandbox: `https://developer.sandbox.bcc.no`. Until the new portal runs there, that address is still today's portal, and publishing fails |
 | `directory` | `.` | Where the repository is checked out |
 
 **What is sent:** `portal.yaml`, the specifications it names, and the Markdown, images, JSON, YAML and VuePress configuration in its folders. What a link in a folder points to is sent too, when that is in the same repository.
@@ -169,7 +169,7 @@ v1 can send the same documentation to the new portal after it has published to t
 ## For the owner
 
 - **Protect the `v*` tags** with a tag ruleset for this repository that lets only its owners create, move and delete them. Today everyone with write access can move `v1`, and with it change what runs in the repositories that use it, with their tokens.
-- **Try it in one repository:** use this action from `main` (`publish@main`) with `portal-url: https://developer.sandbox.bcc.no`.
+- **Try it in one repository:** use this action from `main` (`publish@main`) with `portal-url: https://developer.sandbox.bcc.no`, once the new portal runs there. From then on v1 with `env: sandbox` no longer works.
 - **Turn it on for everyone who uses `@v1`:** set the default of `portal-url`, merge, and move the tag. Repositories that pinned a commit get it when they change the commit.
 
 Publish a tag, new or moved, when the change on `main` is tested:
