@@ -75,6 +75,16 @@ test('publishes to both portals', async t => {
   assert.deepEqual(unzipped(sent.body, t).names, ['docs/README.md', 'docs/images/a.png'])
 })
 
+for (const env of ['sandbox', '', 'Prod']) {
+  test(`a run that publishes to the old sandbox, with env "${env}", sends nothing to the new portal`, async t => {
+    const server = await setUp(t)
+    const run = await runV1(t, folder(t, DOCS), { oldPortal: server.address, environment: server.tokenEnvironment, inputs: { 'portal-url': server.address, env } })
+    assert.equal(run.passed, true, run.log)
+    assert.equal(server.to('old').length, OLD_REQUESTS.length)
+    assert.equal(server.to('new').length, 0)
+  })
+}
+
 test('sends another docs folder at its own path', async t => {
   const server = await setUp(t)
   const source = folder(t, { '.docs/README.md': '# Title', 'docs/other.md': '# Other', 'src/components/A.vue': '' })

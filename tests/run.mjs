@@ -64,7 +64,7 @@ export async function runV1(t, source, { inputs = {}, environment = {}, oldPorta
   const values = { ...Object.fromEntries(Object.entries(action.inputs).map(([name, { default: value = '' }]) => [name, String(value)])), title: 'Title', description: 'Description', pat: PAT, ...inputs }
   const workspace = folder(t)
   const bin = folder(t, {
-    curl: `#!/bin/bash\nfor i in "$@"; do a+=("\${i/#https:\\/\\/developer.bcc.no/${oldPortal}}"); done\n[[ " \${a[*]} " =~ ${OLD_PORTALS.source} ]] && { echo "a real address: \${a[*]}" >&2; exit 99; }\nexec /usr/bin/curl --noproxy '*' "\${a[@]}"\n`,
+    curl: `#!/bin/bash\nfor i in "$@"; do i="\${i/#https:\\/\\/developer.sandbox.bcc.no/${oldPortal}}"; a+=("\${i/#https:\\/\\/developer.bcc.no/${oldPortal}}"); done\n[[ " \${a[*]} " =~ ${OLD_PORTALS.source} ]] && { echo "a real address: \${a[*]}" >&2; exit 99; }\nexec /usr/bin/curl --noproxy '*' "\${a[@]}"\n`,
     pnpm: '#!/bin/bash\n[ "$1" = run ] && mkdir -p docs/.vuepress/dist && echo site > docs/.vuepress/dist/index.html\nexit 0\n',
     ...shims,
   })
@@ -73,7 +73,7 @@ export async function runV1(t, source, { inputs = {}, environment = {}, oldPorta
   const outputs = {}
   const conditions = {
     "hashFiles('vuepress/pnpm-lock.yaml') != ''": () => true,
-    "inputs.portal-url != ''": () => values['portal-url'] !== '',
+    "inputs.portal-url != '' && steps.set-domain.outputs.domain == 'https://developer.bcc.no'": () => values['portal-url'] !== '' && outputs['set-domain'].domain === 'https://developer.bcc.no',
   }
   const expression = text => text.replaceAll(/\$\{\{\s*(.*?)\s*\}\}/g, (_, code) => {
     const [, name] = code.match(/^inputs\.([\w-]+)$/) ?? []

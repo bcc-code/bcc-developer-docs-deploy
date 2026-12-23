@@ -214,7 +214,8 @@ runs:
     # Never fails, changes or holds up the job: it runs after everything else, writes only to the log, and is stopped
     # after a minute. Needs no more than the job already has, and says so when the job may not ask for a token.
     - name: Publish to the new developer portal too (if its address is set)
-      if: inputs.portal-url != ''
+      # Only with the old production portal: a trial in the old sandbox must not reach the new portal.
+      if: inputs.portal-url != '' && steps.set-domain.outputs.domain == 'https://developer.bcc.no'
       continue-on-error: true
       shell: bash
       env:
