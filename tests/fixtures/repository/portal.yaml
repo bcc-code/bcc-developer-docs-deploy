@@ -1,0 +1,8 @@
+version: 1
+items:
+  - path: services/pdf
+    title: PDF
+    summary: PDF from HTML
+    owner: core
+    docs: docs
+    openapi: [openapi/pdf.json]

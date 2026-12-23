@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { readPortalYaml } from '../publish/src/portal-yaml.mjs'
+
+const RIGHT = `version: 1
+items:
+  - path: services/pdf            # layer/item, or applications/<area>/<item>
+    title: PDF
+    summary: PDF from HTML
+    owner: core
+    status: live
+    visibility: public
+    docs: docs
+    openapi: [docs/openapi.json]
+    telemetry: [pdf-prod]
+    uses: [infrastructure/gateway]
+    links:
+      - { title: Swagger, url: https://api.bcc.no/pdf }
+`
+
+const problems = text => (readPortalYaml(text).problems ?? []).map(({ line, message }) => `${line}: ${message}`)
+
+test('the example of the contract is right', () => {
+  assert.deepEqual(readPortalYaml(RIGHT).problems, [])
+  assert.deepEqual(readPortalYaml(RIGHT).manifest.items.map(({ path, docs, openapi }) => ({ path, docs, openapi })), [{ path: 'services/pdf', docs: 'docs', openapi: ['docs/openapi.json'] }])
+})
+
+for (const [change, to, expected] of [
+  ['version: 1', 'version: 2', '1: version must be 1'],
+  ['services/pdf ', 'service/pdf ', /^3: path must be an address: infrastructure, services/],
+  ['title: PDF', 'title: 12', '4: title must be text; put it in quotes'],
+  ['summary: PDF from HTML', `summary: ${'a'.repeat(61)}`, '5: summary must be at most 60 characters, and is 61'],
+  ['    owner: core\n', '', '3: an item must have owner'],
+  ['status: live', 'status: done', '7: status must be one of planned, beta, live, legacy'],
+  ['visibility: public', 'visibilty: public', /^8: an item cannot have visibilty; it can have path, title/],
+  ['docs: docs', 'docs: ../x', /^9: docs must be a path in the repository without a slash first/],
+  ['openapi: [docs/openapi.json]', 'openapi: docs/openapi.json', '10: openapi must be a list'],
+  ['[pdf-prod]', '[pdf-prod, pdf-prod]', '11: telemetry has pdf-prod twice'],
+  ['https://api', 'http://api', '14: url must be an address that starts with https://'],
+  ['title: PDF', 'title: PDF\n    title: PDF', /^5: Map keys must be unique/],
+  ['title: PDF', 'title: &name PDF', '4: anchors and aliases (& and *) are not supported; write the value out'],
+  ['items:', 'items: [', /^\d+: /],
+]) {
+  test(`${JSON.stringify(to).slice(0, 40)} is refused with its line`, () => {
+    const [first] = problems(RIGHT.replace(change, to))
+    if (expected instanceof RegExp) assert.match(first, expected)
+    else assert.equal(first, expected)
+  })
+}
+
+test('an empty file, a file that is not a map and an address or folder used twice are refused', () => {
+  assert.deepEqual(problems(''), ['1: is empty'])
+  assert.deepEqual(problems('text'), ['1: portal.yaml must be a group of fields'])
+  const item = '  - { path: services/pdf, title: PDF, summary: PDF from HTML, owner: core }\n'
+  assert.deepEqual(problems(`version: 1\nitems:\n${item}${item}`), ['4: path services/pdf is used by another item, on line 3'])
+  const docs = (path, folder) => `  - { path: services/${path}, title: PDF, summary: PDF from HTML, owner: core, docs: ${folder} }\n`
+  assert.deepEqual(problems(`version: 1\nitems:\n${docs('a', 'docs')}${docs('b', './docs/')}`), ['4: docs docs is used by another item, on line 3'])
+})
