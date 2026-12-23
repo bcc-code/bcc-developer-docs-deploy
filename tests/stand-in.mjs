@@ -20,6 +20,7 @@ export async function standIn(newPortal = () => LIVE) {
       requests.push({ ...seen, to: 'github', audience: url.searchParams.get('audience') })
       return response.end(JSON.stringify({ value: ID_TOKEN }))
     }
+    if (url.pathname === '/none') return response.end('{ "message": "no token" }')
     if (url.pathname === '/GetDoc') {
       requests.push({ ...seen, to: 'old' })
       const path = url.searchParams.get('container') === 'mddocs' ? 'bcc-developer-docs/README.md' : 'Component.vue'

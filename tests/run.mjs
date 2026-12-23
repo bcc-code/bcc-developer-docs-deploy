@@ -85,6 +85,9 @@ export async function runV1(t, source, { inputs = {}, environment = {}, oldPorta
   })
 
   const results = []
+  const masked = [values.pat]
+  const shown = []
+  const show = line => shown.push(masked.reduce((text, secret) => text.replaceAll(secret, '***'), line))
   for (const step of action.runs.steps) {
     if (step.if && !conditions[step.if]()) continue
     if (step.uses?.startsWith('actions/checkout@')) {
@@ -109,9 +112,15 @@ export async function runV1(t, source, { inputs = {}, environment = {}, oldPorta
       },
     })
     results.push({ name: step.name, ...result })
+    // What the runner shows: the step's own environment, then its lines, with every value masked so far as ***.
+    for (const [name, value] of Object.entries(step.env ?? {})) show(`  ${name}: ${expression(value)}`)
+    for (const line of result.log.split('\n')) {
+      if (line.startsWith('::add-mask::')) masked.push(line.slice('::add-mask::'.length))
+      else show(line)
+    }
     if (step.id) outputs[step.id] = Object.fromEntries(readFileSync(join(files, 'output'), 'utf8').split('\n').filter(Boolean).map(line => line.split(/=(.*)/s)))
     if (result.code !== 0 && !step['continue-on-error']) break
   }
   const last = results.at(-1)
-  return { workspace, results, last, passed: last.code === 0, log: results.map(({ log }) => log).join('') }
+  return { workspace, results, last, passed: last.code === 0, log: results.map(({ log }) => log).join(''), shown: shown.join('\n') }
 }

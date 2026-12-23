@@ -109,7 +109,10 @@ runs:
       id: token
       shell: bash
       run: |
-        curl -s -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://github.com/bcc-code" | jq -r ".value" | echo -e "token=$(</dev/stdin)\n" >> $GITHUB_OUTPUT
+        token=$(curl -s -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://github.com/bcc-code" | jq -r ".value")
+        # The runner prints the environment of each later step, so the token is masked before it leaves this one.
+        if [ -n "$token" ] && [ "$token" != null ]; then echo "::add-mask::$token"; fi
+        echo "token=$token" >> "$GITHUB_OUTPUT"
 
     - name: Upload Markdown files to azure storage
       shell: bash

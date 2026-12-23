@@ -44,6 +44,23 @@ test('without an address nothing is sent to the new portal and the step does not
   assert.equal(run.results.some(({ name }) => name === NEW_STEP), false)
 })
 
+test('the token is never shown in the log, and the later steps still get it', async t => {
+  const server = await setUp(t)
+  const run = await runV1(t, folder(t, DOCS), { oldPortal: server.address, environment: server.tokenEnvironment })
+  assert.equal(run.passed, true, run.log)
+  assert.match(run.shown, /^  token: \*\*\*$/m)
+  for (const secret of [ID_TOKEN, REQUEST_TOKEN, PAT]) assert.equal(run.shown.includes(secret), false, run.shown)
+  assert.equal(server.to('old').length, OLD_REQUESTS.length)
+  for (const { headers } of server.to('old')) assert.equal(headers.authorization, `Bearer ${ID_TOKEN}`)
+})
+
+test('without a token there is nothing to mask, and the word null stays readable', async t => {
+  const server = await setUp(t)
+  const environment = { ...server.tokenEnvironment, ACTIONS_ID_TOKEN_REQUEST_URL: `${server.address}/none?x=1` }
+  const run = await runV1(t, folder(t, DOCS), { oldPortal: server.address, environment })
+  assert.equal(run.log.includes('::add-mask::'), false)
+})
+
 test('publishes to both portals', async t => {
   const server = await setUp(t)
   const run = await runV1(t, folder(t, DOCS), { oldPortal: server.address, environment: server.tokenEnvironment, inputs: { 'portal-url': server.address } })
