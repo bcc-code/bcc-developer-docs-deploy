@@ -11,14 +11,14 @@ GitHub Actions that publish a repository's documentation to the [BCC developer p
 
 ### One item, without a file
 
-Add `.github/workflows/publish-documentation.yml`, and put in your own values below `with`:
+Add `.github/workflows/publish-documentation.yml`, and put in your own values below `with`, in both jobs:
 
 ```yaml
 name: Publish documentation
 
 on:
   push:
-    branches: [main]               # the default branch; the portal refuses others
+    branches: [main]
     paths: [docs/**, .github/workflows/publish-documentation.yml]
   pull_request:
     paths: [docs/**, .github/workflows/publish-documentation.yml]
@@ -26,20 +26,35 @@ on:
 
 permissions:
   contents: read
-  id-token: write                  # proves to the portal which repository this is
 
 concurrency:
   group: publish-documentation-${{ github.ref }}
   cancel-in-progress: true         # the last push is the one that is published
 
 jobs:
-  publish:
+  check:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: bcc-code/bcc-developer-docs-deploy/publish@v2
         with:
-          check-only: ${{ github.event_name == 'pull_request' }}
+          check-only: true
+          path: services/pdf       # the same values as below
+          title: PDF
+          summary: PDF from HTML
+          owner: core
+          docs: docs
+  publish:
+    if: github.event_name != 'pull_request'
+    permissions:
+      contents: read
+      id-token: write              # proves to the portal which repository this is
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: bcc-code/bcc-developer-docs-deploy/publish@v2
+        with:
           path: services/pdf       # where it belongs
           title: PDF
           summary: PDF from HTML
@@ -47,15 +62,18 @@ jobs:
           docs: docs
 ```
 
-That is all: the first publish puts the item on the portal's map, in its menu and in its search.
+The first publish puts the item on the portal's map, in its menu and in its search. A portal administrator has to allow three things:
+
+- **An item below `guides/`**, and **`visibility: public` from a private repository.** Until then only members can read them.
+- **Another branch than `main`.** Until then the portal refuses it.
 
 | Input | | |
 |---|---|---|
-| `path` | Needed | `services/<name>`, `libraries/<name>`, `infrastructure/<name>` or `applications/<area>/<name>`. The area can be new |
+| `path` | Needed | `services/<name>`, `libraries/<name>`, `infrastructure/<name>`, `guides/<name>` or `applications/<area>/<name>`. The area can be new |
 | `title` | Needed | At most 40 characters |
 | `summary` | Needed | At most 60 characters |
 | `owner` | Needed | The team, as in `org-bcc-it-<team>` |
-| `docs` | | The folder with Markdown, or one Markdown file. Leave it out if there is none yet |
+| `docs` | | The folder with Markdown, or one Markdown file, which is sent without its images. Leave it out if there is none yet |
 | `group` | | The heading it stands under on the map, such as `Messages`. For an application: the name of a new area |
 | `status` | `live` | `planned`, `beta`, `live` or `legacy` |
 | `visibility` | `member` | `public`, `member` or `staff` |
@@ -84,7 +102,7 @@ The action makes a `portal.yaml` of the inputs, shows it in the log and sends it
        title: PDF
        summary: PDF from HTML      # at most 60 characters
        owner: core                 # the team, as in org-bcc-it-<team>
-       docs: docs                  # folder with Markdown, or one Markdown file
+       docs: docs                  # folder with Markdown, or one Markdown file without images
        openapi: [docs/openapi.json]
    ```
 
@@ -97,7 +115,7 @@ The action makes a `portal.yaml` of the inputs, shows it in the log and sends it
 
    on:
      push:
-       branches: [main]             # the default branch; the portal refuses others
+       branches: [main]             # the portal refuses others until an administrator allows them
        paths: [docs/**, portal.yaml]
      pull_request:
        paths: [docs/**, portal.yaml]
@@ -142,6 +160,8 @@ The action makes a `portal.yaml` of the inputs, shows it in the log and sends it
 
 **What is never sent:** `CLAUDE.md`, `AGENTS.md`, `appsettings*.json`, `.git`, `node_modules`, and files and folders with a dot first in their name, except `.vuepress` and a docs folder you name yourself, such as `.docs`. `docs` cannot be the whole repository.
 
+**Rename or save again:** the portal takes no `:` or emoji in a file name, no two names that differ only in upper and lower case, and no text that is not UTF-8.
+
 **At most:** 5,000 files, 10 MB for one file, 8 MB for all Markdown, JSON, YAML and SVG together, 100 MB for everything, and 25 MB as a zip.
 
 **When the portal refuses it**, the job fails, nothing changes in the portal, and each mistake is an annotation with its file and line, or the input it is about. Warnings don't fail the job.
@@ -164,7 +184,7 @@ v1 can send the same documentation to the new portal after it has published to t
 - `action.yml` is v1 and `publish/` is v2, on the same branch, so a tag has both. `bcc-developer-docs-deploy@v2` without `/publish` is still v1.
 - `pnpm install`, then `pnpm build` after a change in `publish/src`, and commit `publish/dist`. `pnpm test` runs both actions against a stand-in for GitHub and the portals.
 - `publish/portal.schema.json` has the rules of `plan/contracts/portal.schema.json` in `bcc-platform-portal`, and descriptions that the messages use. Don't release a rule before the portal has it.
-- The limits in `publish/src/portal.mjs` are those of `SourceArchive.cs` in the same repository.
+- The limits in `publish/src/portal.mjs` and the rules in `publish/src/portal-files.mjs` are those of `SourceArchive.cs` in the same repository.
 
 ## For the owner
 

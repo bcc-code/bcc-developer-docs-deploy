@@ -103,6 +103,7 @@ for (const [inputs, expected] of [
   [{ path: 'service/pdf' }, /^Input path: must be an address: infrastructure, services/],
   [{ path: '' }, /^Input path: is missing$/],
   [{ owner: '' }, /^Input owner: is missing$/],
+  [{ owner: 'to-be-confirmed' }, /^Input owner: is still to-be-confirmed\. Put the team's name there/],
   [{ title: 'P' }, /^Input title: must be at least 2 characters$/],
   [{ summary: 'a'.repeat(61) }, /^Input summary: must be at most 60 characters, and is 61$/],
   [{ group: 'a'.repeat(31) }, /^Input group: must be at most 30 characters, and is 31$/],
@@ -179,7 +180,10 @@ test('check-only checks the inputs too, and sends nothing', async t => {
 
 test('the workflow in the README works', async t => {
   const [, workflow] = readFileSync(join(ACTION, 'README.md'), 'utf8').match(/```yaml\n(name: [\s\S]*?)```/)
-  const { 'check-only': _, ...inputs } = parse(workflow).jobs.publish.steps.at(-1).with
+  const { permissions, jobs } = parse(workflow)
+  const inputs = jobs.publish.steps.at(-1).with
+  assert.deepEqual(jobs.check.steps.at(-1).with, { 'check-only': true, ...inputs })
+  assert.deepEqual([permissions, jobs.check.permissions], [{ contents: 'read' }, undefined])
   const { code, log, zip } = await publish(t, inputs)
   assert.equal(code, 0, log)
   assert.deepEqual(zip().names, ['docs/README.md', 'docs/api.json', 'portal.yaml'])

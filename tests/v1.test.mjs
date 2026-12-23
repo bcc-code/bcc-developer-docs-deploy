@@ -116,6 +116,13 @@ test('a portal.yaml with a mistake does not touch the job', async t => {
   assert.equal(server.to('new').length, 0)
 })
 
+test('a file the portal refuses does not touch the job', async t => {
+  const server = await setUp(t)
+  const run = await runV1(t, folder(t, { ...DOCS, 'docs/a: b.md': 'x' }), { oldPortal: server.address, environment: server.tokenEnvironment, inputs: { 'portal-url': server.address } })
+  assert.match(assertUnaffected(server, run).log, /docs\/a: b\.md has ':' in its name.*\n.*not published/)
+  assert.equal(server.to('new').length, 0)
+})
+
 test('the new portal is down', async t => {
   const server = await setUp(t)
   const run = await runV1(t, folder(t, DOCS), { oldPortal: server.address, environment: server.tokenEnvironment, inputs: { 'portal-url': await nobody() } })

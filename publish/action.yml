@@ -3,7 +3,7 @@ description: "Sends the documentation that portal.yaml or the inputs name to the
 inputs:
   # What portal.yaml says, for a repository with one item and no portal.yaml. The rules are the same (portal.schema.json).
   path:
-    description: "Where it belongs: services/<name>, libraries/<name>, infrastructure/<name> or applications/<area>/<name>. Needed without a portal.yaml"
+    description: "Where it belongs: services/<name>, libraries/<name>, infrastructure/<name>, guides/<name> or applications/<area>/<name>. Needed without a portal.yaml"
     required: false
   title:
     description: "Its name, at most 40 characters. Needed without a portal.yaml"
@@ -24,7 +24,7 @@ inputs:
     description: "public, member or staff. Without it: member"
     required: false
   docs:
-    description: "The folder with Markdown, or one Markdown file. Leave it out if there is none yet"
+    description: "The folder with Markdown, or one Markdown file, which is sent without its images. Leave it out if there is none yet"
     required: false
   openapi:
     description: "The API specifications in the repository, one per line"
