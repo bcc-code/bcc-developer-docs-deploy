@@ -5,7 +5,13 @@ import { readPortalYaml } from './portal-yaml.mjs'
 const PUBLISHED = new Set(['.md', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.avif', '.json', '.yaml', '.yml'])
 const VUEPRESS_CONFIGURATION = /(^|\/)\.vuepress\/config\.[cm]?[jt]s$/
 const FOR_AGENTS = new Set(['claude.md', 'agents.md'])
-const NEVER = new Set(['.git', 'node_modules'])
+const NOT_THE_REPOSITORYS_OWN = new Set(['.git', 'node_modules'])
+
+/** Settings, tools and credentials, which can lie in any folder. A docs folder may itself have a dot first, as `.docs`. */
+const isNeverSent = name => {
+  const lower = name.toLowerCase()
+  return (lower.startsWith('.') && lower !== '.vuepress') || NOT_THE_REPOSITORYS_OWN.has(lower) || /^appsettings.*\.json$/.test(lower)
+}
 
 const isPublished = path =>
   !FOR_AGENTS.has(posix.basename(path).toLowerCase()) && (PUBLISHED.has(extname(path).toLowerCase()) || VUEPRESS_CONFIGURATION.test(path))
@@ -14,6 +20,7 @@ const isPublished = path =>
 export class Files {
   #root
   #paths = new Set()
+  #folders = []
   problems = []
   warnings = []
 
@@ -37,24 +44,26 @@ export class Files {
     this.problems.push(...problems)
     if (!manifest) return []
     this.#paths.add('portal.yaml')
-    for (const item of manifest.items) {
-      const at = line => ({ file: 'portal.yaml', line })
-      if (item.docs !== undefined) this.addFolder(item.docs, at(item.docsLine))
-      for (const file of item.openapi) this.addFile(file, at(item.openapiLine))
-    }
+    const at = line => ({ file: 'portal.yaml', line })
+    for (const { docs, docsLine } of manifest.items) if (docs !== undefined) this.addFolder(docs, at(docsLine))
+    for (const { openapi, openapiLine } of manifest.items) for (const file of openapi) this.addFile(file, at(openapiLine))
     return manifest.items
   }
 
   addFolder(path, namedAt = {}) {
     const folder = this.#inside(path, 'folder', namedAt)
     if (folder === undefined) return
+    this.#folders.push(folder)
     if (!this.#walk(folder)) this.problems.push({ ...namedAt, message: `${path} has nothing to publish` })
   }
 
   addFile(path, namedAt = {}) {
     const file = this.#inside(path, 'file', namedAt)
     if (file === undefined) return
-    if (!['.json', '.yaml', '.yml'].includes(extname(file).toLowerCase())) this.problems.push({ ...namedAt, message: `${path} must be a .json, .yaml or .yml file` })
+    const [folder] = this.#folders.filter(name => file.startsWith(`${name}/`)).sort((a, b) => b.length - a.length)
+    const rest = folder === undefined ? file : file.slice(folder.length + 1)
+    if (rest.split('/').some(isNeverSent)) this.problems.push({ ...namedAt, message: `${path} is never published` })
+    else if (!['.json', '.yaml', '.yml'].includes(extname(file).toLowerCase())) this.problems.push({ ...namedAt, message: `${path} must be a .json, .yaml or .yml file` })
     else this.#paths.add(file)
   }
 
@@ -75,7 +84,7 @@ export class Files {
     let found = 0
     for (const entry of readdirSync(join(this.#root, folder), { withFileTypes: true })) {
       const path = posix.join(folder, entry.name)
-      if (NEVER.has(entry.name)) continue
+      if (isNeverSent(entry.name)) continue
       if (/[\\\u0000-\u001f\u007f]/.test(entry.name)) this.warnings.push({ message: `${path} is left out because of the characters in its name` })
       else if (entry.isSymbolicLink()) this.warnings.push({ file: path, message: 'is a link and is left out. To publish what it points to, name that folder in portal.yaml' })
       else if (entry.isDirectory()) found += this.#walk(path)
@@ -92,7 +101,9 @@ export class Files {
     const clean = posix.normalize(path).replace(/\/+$/, '')
     const refuse = message => void this.problems.push({ ...namedAt, message: `${path} ${message}` })
     if (posix.isAbsolute(clean) || clean === '..' || clean.startsWith('../')) return refuse('is outside the repository')
+    if (clean === '.') return refuse('is the whole repository. Put what is to be published in a folder of its own, and name that')
     const parts = clean.split('/')
+    if (parts.some(name => NOT_THE_REPOSITORYS_OWN.has(name.toLowerCase()))) return refuse('is never published')
     for (let i = 1; i <= parts.length; i++) {
       const kind = this.#kindOf(parts.slice(0, i).join('/'))
       if (kind === 'missing') return refuse('does not exist')

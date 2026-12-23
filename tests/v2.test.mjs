@@ -57,18 +57,40 @@ for (const [what, rest, links, message] of [
   ['a folder reached through a link', 'docs: linked/ssl', { linked: '/etc' }, /portal\.yaml:7: linked\/ssl is a link or is reached through one/],
   ['a specification that is a link', 'openapi: [a.json]', { 'a.json': '/etc/hosts' }, /portal\.yaml:7: a\.json is a link/],
   ['a folder that is not there', 'docs: missing', {}, /portal\.yaml:7: missing does not exist/],
+  ['the whole repository', 'docs: .', {}, /portal\.yaml:7: \. is the whole repository/],
+  ['the whole repository in other words', 'docs: ./', {}, /portal\.yaml:7: \.\/ is the whole repository/],
+  ['.git', 'docs: .git', {}, /portal\.yaml:7: \.git is never published/],
+  ['a folder in node_modules', 'docs: node_modules/a/docs', {}, /portal\.yaml:7: node_modules\/a\/docs is never published/],
+  ['a specification in .git', 'openapi: [.git/a.json]', {}, /portal\.yaml:7: \.git\/a\.json is never published/],
+  ['a specification in node_modules', 'openapi: [node_modules/a/docs/a.json]', {}, /portal\.yaml:7: node_modules\/a\/docs\/a\.json is never published/],
+  ['a specification with a dot first', 'openapi: [.secrets.json]', {}, /portal\.yaml:7: \.secrets\.json is never published/],
+  ['application settings as a specification', 'openapi: [api/appsettings.Production.json]', {}, /portal\.yaml:7: api\/appsettings\.Production\.json is never published/],
   ['a folder with nothing but links', 'docs: guide', { 'guide/a.md': '../README.md' }, /portal\.yaml:7: guide has nothing to publish/],
   ['a file in the place of a folder', 'docs: README.md', {}, /portal\.yaml:7: README\.md is not a folder/],
   ['a specification of another type', 'openapi: [README.md]', {}, /portal\.yaml:7: README\.md must be a \.json/],
 ]) {
   test(`${what} is refused, and nothing is sent`, async t => {
-    const { code, log, sent, server } = await publish(t, undefined, { 'portal.yaml': yaml(rest), 'README.md': 'x' }, { links })
+    const { code, log, sent, server } = await publish(t, undefined, {
+      'portal.yaml': yaml(rest), 'README.md': 'x', '.git/a.json': '{}', '.git/a.md': 'x', '.secrets.json': '{}',
+      'node_modules/a/docs/a.json': '{}', 'node_modules/a/docs/a.md': 'x', 'api/appsettings.Production.json': '{}',
+    }, { links })
     assert.equal(code, 1)
     assert.match(log, message)
     assert.match(log, /^::error file=portal\.yaml,line=7::/m)
     assert.equal(sent.length + server.to('github').length, 0)
   })
 }
+
+test('leaves out names with a dot first and application settings, but not .vuepress or a docs folder with a dot first', async t => {
+  const { code, log, sent } = await publish(t, undefined, {
+    'portal.yaml': yaml('docs: .docs').replace(/$/, '    openapi: [.docs/api/pdf.json]\n'),
+    '.docs/README.md': 'a', '.docs/api/pdf.json': '{}', '.docs/.vuepress/config.ts': 'x', '.docs/.vuepress/public/logo.png': 'x', '.docs/sub/a.yml': 'a: 1',
+    '.docs/.hidden.md': 'x', '.docs/.secret/a.json': '{}', '.docs/.vuepress/.cache/a.json': '{}', '.docs/.git/a.md': 'x',
+    '.docs/appsettings.json': '{}', '.docs/sub/AppSettings.Development.json': '{}', '.docs/node_modules/a.md': 'x',
+  })
+  assert.equal(code, 0, log)
+  assert.deepEqual(unzipped(sent[0].body, t).names, ['.docs/.vuepress/config.ts', '.docs/.vuepress/public/logo.png', '.docs/README.md', '.docs/api/pdf.json', '.docs/sub/a.yml', 'portal.yaml'])
+})
 
 test('an item may have a folder inside another item\'s', async t => {
   const inner = '  - { path: services/other, title: Other, summary: Another one, owner: core, docs: ./docs/other/ }\n'

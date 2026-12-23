@@ -93,6 +93,13 @@ test('sends another docs folder at its own path', async t => {
   assert.deepEqual(unzipped(server.to('new')[0].body, t).names, ['.docs/README.md'])
 })
 
+test('a docs-dir that is the whole repository is skipped with a line in the log', async t => {
+  const server = await setUp(t)
+  const run = await runV1(t, folder(t, { ...DOCS, 'config.json': '{}' }), { oldPortal: server.address, environment: server.tokenEnvironment, inputs: { 'portal-url': server.address, 'docs-dir': '.' } })
+  assert.match(assertUnaffected(server, run).log, /New developer portal: \. is the whole repository.*\n.*not published/)
+  assert.equal(server.to('new').length, 0)
+})
+
 test('sends what portal.yaml names when the repository has one', async t => {
   const server = await setUp(t)
   const source = folder(t, { ...DOCS, 'guide/a.md': '# A', 'portal.yaml': 'version: 1\nitems:\n  - { path: services/pdf, title: PDF, summary: PDF from HTML, owner: core, docs: guide }\n' })

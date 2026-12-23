@@ -38,6 +38,6 @@ async function outcome() {
 }
 
 function list(problems) {
-  for (const problem of problems.slice(0, MOST_LINES)) say(`${place(problem)} ${problem.message}`)
+  for (const problem of problems.slice(0, MOST_LINES)) say(`${place(problem)} ${problem.message}`.trim())
   if (problems.length > MOST_LINES) say(`and ${problems.length - MOST_LINES} more.`)
 }
