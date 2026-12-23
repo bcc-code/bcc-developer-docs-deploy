@@ -18,7 +18,7 @@ GitHub Actions that publish a repository's documentation to the [BCC developer p
        title: PDF
        summary: PDF from HTML      # at most 60 characters
        owner: core                 # the team, as in org-bcc-it-<team>
-       docs: docs                  # folder with Markdown
+       docs: docs                  # folder with Markdown, or one Markdown file
        openapi: [docs/openapi.json]
    ```
 

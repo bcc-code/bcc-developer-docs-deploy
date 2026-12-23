@@ -56,20 +56,30 @@ export class Files {
     if (!manifest) return []
     this.#paths.set('portal.yaml', 'portal.yaml')
     const at = line => ({ file: 'portal.yaml', line })
-    for (const { docs, docsLine } of manifest.items) if (docs !== undefined) this.addFolder(docs, at(docsLine))
+    for (const { docs, docsLine } of manifest.items) if (docs !== undefined) this.addDocs(docs, at(docsLine))
     for (const { openapi, openapiLine } of manifest.items) for (const file of openapi) this.addFile(file, at(openapiLine))
     return manifest.items
   }
 
+  /** The `docs` of an item: a folder, or one Markdown file. */
+  addDocs(path, namedAt = {}) {
+    const docs = this.#inside(path, ['folder', 'Markdown file'], namedAt)
+    if (docs === undefined) return
+    if (this.#kindOf(docs) === 'folder') return this.addFolder(path, namedAt)
+    const name = posix.basename(docs)
+    if (isNeverSent(name) || FOR_AGENTS.has(name.toLowerCase())) this.problems.push({ ...namedAt, message: `${path} is never published` })
+    else this.#paths.set(docs, docs)
+  }
+
   addFolder(path, namedAt = {}) {
-    const folder = this.#inside(path, 'folder', namedAt)
+    const folder = this.#inside(path, ['folder'], namedAt)
     if (folder === undefined) return
     this.#folders.push(folder)
     if (!this.#walk(folder, folder, [folder])) this.problems.push({ ...namedAt, message: `${path} has nothing to publish` })
   }
 
   addFile(path, namedAt = {}) {
-    const file = this.#inside(path, 'file', namedAt)
+    const file = this.#inside(path, ['file'], namedAt)
     if (file === undefined) return
     const [folder] = this.#folders.filter(name => file.startsWith(`${name}/`)).sort((a, b) => b.length - a.length)
     const rest = folder === undefined ? file : file.slice(folder.length + 1)
@@ -134,7 +144,7 @@ export class Files {
     return { real }
   }
 
-  /** The path as the zip has it, when it is what it should be and is reached without a link. */
+  /** The path as the zip has it, when it is one of the wanted kinds and is reached without a link. */
   #inside(path, wanted, namedAt) {
     const clean = posix.normalize(path).replace(/\/+$/, '')
     const refuse = message => void this.problems.push({ ...namedAt, message: `${path} ${message}` })
@@ -146,7 +156,8 @@ export class Files {
       const kind = this.#kindOf(parts.slice(0, i).join('/'))
       if (kind === 'missing') return refuse('does not exist')
       if (kind === 'link') return refuse('is a link or is reached through one. Name the real folder')
-      if (kind !== (i === parts.length ? wanted : 'folder')) return refuse(`is not a ${wanted}`)
+      const is = [kind, kind === 'file' && extname(clean).toLowerCase() === '.md' && 'Markdown file']
+      if (!(i === parts.length ? wanted : ['folder']).some(one => is.includes(one))) return refuse(`is not a ${wanted.join(' or a ')}`)
     }
     return clean
   }
