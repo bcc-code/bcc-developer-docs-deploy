@@ -11,7 +11,7 @@ GitHub Actions that publish a repository's documentation to the [BCC developer p
 
 ### One item, without a file
 
-Add `.github/workflows/publish-documentation.yml`, and put in your own values below `with`, in both jobs:
+Add `.github/workflows/publish-documentation.yml`, and put in your own values below `with`, in both jobs. `paths` decides which changes start it: if your documentation or an `openapi` file is not below `docs/`, change both lists too. If your main branch is not called `main`, change `branches`, and an administrator of the portal allows it once:
 
 ```yaml
 name: Publish documentation
@@ -108,7 +108,7 @@ The action makes a `portal.yaml` of the inputs, shows it in the log and sends it
 
    All fields are in [portal.schema.json](publish/portal.schema.json). `links` is the only one that is not an input too.
 
-2. Add `.github/workflows/publish-documentation.yml`:
+2. Add `.github/workflows/publish-documentation.yml`. If your documentation or an `openapi` file is not below `docs/`, add its place to both `paths` lists, or a change there starts nothing:
 
    ```yaml
    name: Publish documentation
