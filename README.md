@@ -1,56 +1,102 @@
 # BCC Developer Docs Deploy
 
-A GitHub Action that converts Markdown documentation to a BCC documentation site and deploys it to the BCC developer portal [Site](https://developer.bcc.no)
+GitHub Actions that publish a repository's documentation to the [BCC developer portal](https://developer.bcc.no).
 
-## Updating the GitHub Action
+| Use | What it does |
+|---|---|
+| `bcc-code/bcc-developer-docs-deploy@v1` | Builds the whole site with everyone's documentation and uploads it to today's portal |
+| `bcc-code/bcc-developer-docs-deploy/publish@v2` | Sends your documentation to the new portal, which renders it. No build and no personal access token |
 
-The `action.yml` file is a [composite](https://docs.github.com/en/actions/creating-actions/creating-a-composite-action) GitHub Action. It is used by workflows in other repositories like this:
+## Publish with v2
 
-```yml
-steps:
-    - name: Build documentation site
-        uses: bcc-code/bcc-developer-docs-deploy@v1
-        with:
-            title: Documentation Guide
-            description: Information on how to set up documentation for BCC projects
-```
+1. Add a `portal.yaml` in the root of the repository. It says where the documentation goes and which folders to send:
 
-You can see a full workflow in action [in this repository](./.github/workflows/build-and-deploy-documentation.yml), as it is used here as well to build the documentation.
+   ```yaml
+   version: 1
+   items:
+     - path: services/pdf          # layer/item, or applications/<area>/<item>
+       title: PDF
+       summary: PDF from HTML      # at most 60 characters
+       owner: core                 # the team, as in org-bcc-it-<team>
+       docs: docs                  # folder with Markdown
+       openapi: [docs/openapi.json]
+   ```
 
-The "version" of the Action (the `@v1` part) is just a tag that is added to a commit on this repository. When updating the `action.yml` file, there are two ways to propagate this update to all the other repositories.
+   All fields are in [portal.schema.json](publish/portal.schema.json).
 
-### 1. Create a new tag
+2. Add `.github/workflows/publish-documentation.yml`:
 
-This is the easiest approach. Use this if there are any breaking changes to the action, such as renaming an argument. Create a new tag with a comment like this:
+   ```yaml
+   name: Publish documentation
+
+   on:
+     push:
+       branches: [main]             # the default branch; the portal refuses others
+       paths: [docs/**, portal.yaml]
+     pull_request:
+       paths: [docs/**, portal.yaml]
+     workflow_dispatch:
+
+   permissions:
+     contents: read
+
+   jobs:
+     check:
+       if: github.event_name == 'pull_request'
+       runs-on: ubuntu-latest
+       steps:
+         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+         - uses: bcc-code/bcc-developer-docs-deploy/publish@v2
+           with:
+             check-only: true
+     publish:
+       if: github.event_name != 'pull_request'
+       permissions:
+         contents: read
+         id-token: write            # proves to the portal which repository this is
+       runs-on: ubuntu-latest
+       steps:
+         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+         - uses: bcc-code/bcc-developer-docs-deploy/publish@v2
+   ```
+
+| Input | Default | |
+|---|---|---|
+| `check-only` | `false` | Checks `portal.yaml` and the files it names. Needs no permission and sends nothing |
+| `portal-url` | `https://developer.bcc.no` | Set it to the new portal's own address until that portal has taken over `developer.bcc.no` |
+| `directory` | `.` | Where the repository is checked out |
+
+**What is sent:** `portal.yaml`, the specifications it names, and the Markdown, images, JSON, YAML and VuePress configuration in its folders. `CLAUDE.md` and `AGENTS.md` are not sent. Links are never followed or sent: name the real folder in `portal.yaml`.
+
+**When the portal refuses it**, the job fails, nothing changes in the portal, and each mistake is an annotation with its file and line. Warnings don't fail the job.
+
+## Move from v1
+
+1. Add `portal.yaml`. `docs` is the folder you gave as `docs-dir`, and `title` and `summary` replace `title` and `description`.
+2. Put the workflow above in the place of the old one. The other inputs of v1 have no counterpart: Vue components are not supported.
+3. Remove `DEVELOPER_DOCS_DEPLOY_PAT` from the repository's secrets if nothing else uses it.
+
+v2 does not publish to today's portal, so wait until the new one has taken over, or keep both workflows until then.
+
+## v1 and the new portal
+
+v1 can send the same documentation to the new portal after it has published to today's. It is off while `portal-url` in [action.yml](action.yml) is empty. When it is on, the step only writes to the log, takes a minute at most and never fails the job. It sends what `portal.yaml` names, or the folder in `docs-dir` when there is none.
+
+- **Try it in one repository:** use this repository's `main` with `portal-url` set.
+- **Turn it on for everyone who uses `@v1`:** set the default of `portal-url`, merge, and move the tag. Repositories that pinned a commit get it when they change the commit.
+
+## Change an action
+
+- A merge to `main` reaches nobody: repositories use a tag or a commit. A tag reaches all who use it, at once.
+- `action.yml` is v1 and `publish/` is v2, on the same branch, so a tag has both. `bcc-developer-docs-deploy@v2` without `/publish` is still v1.
+- `pnpm install`, then `pnpm build` after a change in `publish/src`, and commit `publish/dist`. `pnpm test` runs both actions against a stand-in for GitHub and the portals.
+- `publish/portal.schema.json` is a copy of `plan/contracts/portal.schema.json` in `bcc-platform-portal`. Copy it again when it changes there.
+
+Publish a tag, new or moved, when the change on `main` is tested:
 
 ```sh
-git tag v2
+git tag --force v2 origin/main
+git push --force origin v2
 ```
 
-This creates a `v2` tag.
-
-Then push the tag to GitHub (and any non-pushed commits) flag to `git push`:
-
-```sh
-git push origin v2
-```
-
-After doing this, all the workflows in this and other repositories need to be updated to use that `v2` tag. This enables gradual adoption, but the downside is of course a potential burden of having to upgrade a lot of repositories.
-
-### 2. Republish or delete an existing tag
-
-By deleting and republishing the last tag, any future workflow will use the updated version without having to update all the other workflows. This is a **dangerous** action though, as an error in the configuration can lead to all repositories breaking, and you're deleting the tag from the server forever. **Only use this for backwards compatible changes**.
-
-First delete the tag locally:
-
-```sh
-git tag -d v1
-```
-
-Then delete it on GitHub:
-
-```sh
-git push --delete origin v1
-```
-
-The run the two commands under option 1 to create and push this tag. Note that any workflows running between deleting the old tag and pushing the new tag will fail.
+Move a tag only for a change that breaks nothing for those who use it. To go back, move it to the commit it was on.

@@ -56,6 +56,10 @@ inputs:
     description: "Environment to deploy to (sandbox, prod)"
     required: false
     default: "prod"
+  portal-url:
+    description: "Address of the new developer portal, to publish there too. Empty: nothing is sent there"
+    required: false
+    default: ""
 runs:
   using: "composite"
   steps:
@@ -203,3 +207,16 @@ runs:
           --header 'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.0.0 Safari/537.36' \
           --form Docs=@vuepress/docs/.vuepress/dist/Docs.zip \
           "${{ steps.set-domain.outputs.domain }}/UploadDoc?customContainerName=docs"
+
+    # Never fails, changes or holds up the job: it runs after everything else, writes only to the log, and is stopped
+    # after a minute. Needs no more than the job already has, and says so when the job may not ask for a token.
+    - name: Publish to the new developer portal too (if its address is set)
+      if: inputs.portal-url != ''
+      continue-on-error: true
+      shell: bash
+      env:
+        PORTAL_URL: ${{ inputs.portal-url }}
+        SOURCE_DIR: source
+        DOCS_DIR: ${{ inputs.docs-dir }}
+      run: |
+        timeout --kill-after=5s 55s node "$GITHUB_ACTION_PATH/publish/dist/index.mjs" mirror || echo "New developer portal: not published, it was stopped. This job is not affected."
