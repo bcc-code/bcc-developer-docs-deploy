@@ -107,12 +107,18 @@ for (const [what, rest, links, message] of [
   ['a specification with a dot first', 'openapi: [.secrets.json]', {}, /portal\.yaml:7: \.secrets\.json is never published/],
   ['application settings as a specification', 'openapi: [api/appsettings.Production.json]', {}, /portal\.yaml:7: api\/appsettings\.Production\.json is never published/],
   ['a folder with nothing but links to elsewhere', 'docs: guide', { 'guide/a.md': '/etc/hosts' }, /portal\.yaml:7: guide has nothing to publish/],
-  ['a file in the place of a folder', 'docs: README.md', {}, /portal\.yaml:7: README\.md is not a folder/],
+  ['a file that is not Markdown', 'docs: data.json', {}, /portal\.yaml:7: data\.json is not a folder or a Markdown file/],
+  ['a page that is a link', 'docs: page.md', { 'page.md': '/etc/hosts' }, /portal\.yaml:7: page\.md is a link/],
+  ['a page reached through a link', 'docs: linked/page.md', { linked: '/etc' }, /portal\.yaml:7: linked\/page\.md is a link or is reached through one/],
+  ['a page that is not there', 'docs: missing.md', {}, /portal\.yaml:7: missing\.md does not exist/],
+  ['instructions for agents as a page', 'docs: AGENTS.md', {}, /portal\.yaml:7: AGENTS\.md is never published/],
+  ['a page with a dot first', 'docs: .notes.md', {}, /portal\.yaml:7: \.notes\.md is never published/],
+  ['a page in node_modules', 'docs: node_modules/a/docs/a.md', {}, /portal\.yaml:7: node_modules\/a\/docs\/a\.md is never published/],
   ['a specification of another type', 'openapi: [README.md]', {}, /portal\.yaml:7: README\.md must be a \.json/],
 ]) {
   test(`${what} is refused, and nothing is sent`, async t => {
     const { code, log, sent, server } = await publish(t, undefined, {
-      'portal.yaml': yaml(rest), 'README.md': 'x', '.git/a.json': '{}', '.git/a.md': 'x', '.secrets.json': '{}',
+      'portal.yaml': yaml(rest), 'README.md': 'x', 'data.json': '{}', 'AGENTS.md': 'x', '.notes.md': 'x', '.git/a.json': '{}', '.git/a.md': 'x', '.secrets.json': '{}',
       'node_modules/a/docs/a.json': '{}', 'node_modules/a/docs/a.md': 'x', 'api/appsettings.Production.json': '{}',
     }, { links })
     assert.equal(code, 1)
@@ -131,6 +137,17 @@ test('leaves out names with a dot first and application settings, but not .vuepr
   })
   assert.equal(code, 0, log)
   assert.deepEqual(unzipped(sent[0].body, t).names, ['.docs/.vuepress/config.ts', '.docs/.vuepress/public/logo.png', '.docs/README.md', '.docs/api/pdf.json', '.docs/sub/a.yml', 'portal.yaml'])
+})
+
+test('docs may be one Markdown file, and only that file is sent, also when it lies in another item\'s folder', async t => {
+  const one = await publish(t, undefined, { 'portal.yaml': yaml('docs: guide/server.md'), 'guide/server.md': '# Server', 'guide/other.md': 'x' })
+  assert.equal(one.code, 0, one.log)
+  assert.deepEqual(unzipped(one.sent[0].body, t).names, ['guide/server.md', 'portal.yaml'])
+
+  const second = '  - path: infrastructure/database\n    title: Database\n    summary: Shared Postgres\n    owner: core\n    docs: docs/server.md\n'
+  const both = await publish(t, undefined, { 'portal.yaml': yaml() + second, 'docs/README.md': 'a', 'docs/server.md': 'b' })
+  assert.equal(both.code, 0, both.log)
+  assert.deepEqual(unzipped(both.sent[0].body, t).names, ['docs/README.md', 'docs/server.md', 'portal.yaml'])
 })
 
 test('an item may have a folder inside another item\'s', async t => {

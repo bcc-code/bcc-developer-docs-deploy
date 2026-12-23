@@ -6296,13 +6296,13 @@ var portal_schema_default = {
         additionalProperties: false,
         required: ["path", "title", "summary", "owner"],
         properties: {
-          path: { description: "an address: infrastructure, services, libraries or guides and a name (services/pdf), or applications, one of the areas organization, event, a-teams, contributions and media, and a name (applications/event/event-planner). Names are lower case letters, digits and single hyphens", type: "string", pattern: "^((infrastructure|services|libraries|guides)/[a-z0-9]+(-[a-z0-9]+)*|applications/(organization|event|a-teams|contributions|media)/[a-z0-9]+(-[a-z0-9]+)*|guides)$" },
+          path: { description: "an address: infrastructure, services, libraries or guides and a name (services/pdf), or applications, one of the areas organization, event, a-team, contributions and media, and a name (applications/event/event-planner). Names are lower case letters, digits and single hyphens", type: "string", pattern: "^((infrastructure|services|libraries|guides)/[a-z0-9]+(-[a-z0-9]+)*|applications/(organization|event|a-team|contributions|media)/[a-z0-9]+(-[a-z0-9]+)*|guides)$" },
           title: { type: "string", minLength: 2, maxLength: 40 },
           summary: { type: "string", minLength: 3, maxLength: 60 },
           owner: { description: "the team, as in org-bcc-it-<team>: lower case letters, digits and hyphens", type: "string", pattern: "^[a-z][a-z0-9-]*$" },
           status: { enum: ["planned", "beta", "live", "legacy"], default: "live" },
           visibility: { enum: ["public", "member", "staff"], default: "member" },
-          docs: { $ref: "#/$defs/folder" },
+          docs: { description: "a folder with Markdown, or one Markdown file, which then is the first page", $ref: "#/$defs/folder" },
           openapi: { type: "array", items: { $ref: "#/$defs/folder" } },
           telemetry: { type: "array", uniqueItems: true, items: { description: "a service name in BCC Monitoring: lower case letters, digits and hyphens", type: "string", pattern: "^[a-z0-9-]+$" } },
           uses: { type: "array", uniqueItems: true, items: { type: "string" } },
@@ -6458,18 +6458,27 @@ var Files = class {
     if (!manifest) return [];
     this.#paths.set("portal.yaml", "portal.yaml");
     const at = (line) => ({ file: "portal.yaml", line });
-    for (const { docs, docsLine } of manifest.items) if (docs !== void 0) this.addFolder(docs, at(docsLine));
+    for (const { docs, docsLine } of manifest.items) if (docs !== void 0) this.addDocs(docs, at(docsLine));
     for (const { openapi, openapiLine } of manifest.items) for (const file of openapi) this.addFile(file, at(openapiLine));
     return manifest.items;
   }
+  /** The `docs` of an item: a folder, or one Markdown file. */
+  addDocs(path, namedAt = {}) {
+    const docs = this.#inside(path, ["folder", "Markdown file"], namedAt);
+    if (docs === void 0) return;
+    if (this.#kindOf(docs) === "folder") return this.addFolder(path, namedAt);
+    const name = posix2.basename(docs);
+    if (isNeverSent(name) || FOR_AGENTS.has(name.toLowerCase())) this.problems.push({ ...namedAt, message: `${path} is never published` });
+    else this.#paths.set(docs, docs);
+  }
   addFolder(path, namedAt = {}) {
-    const folder = this.#inside(path, "folder", namedAt);
+    const folder = this.#inside(path, ["folder"], namedAt);
     if (folder === void 0) return;
     this.#folders.push(folder);
     if (!this.#walk(folder, folder, [folder])) this.problems.push({ ...namedAt, message: `${path} has nothing to publish` });
   }
   addFile(path, namedAt = {}) {
-    const file = this.#inside(path, "file", namedAt);
+    const file = this.#inside(path, ["file"], namedAt);
     if (file === void 0) return;
     const [folder] = this.#folders.filter((name) => file.startsWith(`${name}/`)).sort((a, b) => b.length - a.length);
     const rest = folder === void 0 ? file : file.slice(folder.length + 1);
@@ -6530,7 +6539,7 @@ var Files = class {
     if (rest.split("/").some(isNeverSent)) return { refused: "to something that is never published" };
     return { real };
   }
-  /** The path as the zip has it, when it is what it should be and is reached without a link. */
+  /** The path as the zip has it, when it is one of the wanted kinds and is reached without a link. */
   #inside(path, wanted, namedAt) {
     const clean = posix2.normalize(path).replace(/\/+$/, "");
     const refuse = (message) => void this.problems.push({ ...namedAt, message: `${path} ${message}` });
@@ -6542,7 +6551,8 @@ var Files = class {
       const kind = this.#kindOf(parts.slice(0, i).join("/"));
       if (kind === "missing") return refuse("does not exist");
       if (kind === "link") return refuse("is a link or is reached through one. Name the real folder");
-      if (kind !== (i === parts.length ? wanted : "folder")) return refuse(`is not a ${wanted}`);
+      const is = [kind, kind === "file" && extname(clean).toLowerCase() === ".md" && "Markdown file"];
+      if (!(i === parts.length ? wanted : ["folder"]).some((one) => is.includes(one))) return refuse(`is not a ${wanted.join(" or a ")}`);
     }
     return clean;
   }
