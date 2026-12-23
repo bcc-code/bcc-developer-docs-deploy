@@ -1,0 +1,18 @@
+name: "Publish documentation to the BCC developer portal"
+description: "Sends the documentation portal.yaml names to the BCC developer portal, with the job's own GitHub token"
+inputs:
+  check-only:
+    description: "Only check portal.yaml and the files it names, for a pull request. Needs no permission and sends nothing"
+    required: false
+    default: "false"
+  portal-url:
+    description: "Address of the developer portal"
+    required: false
+    default: "https://developer.bcc.no"
+  directory:
+    description: "Where in the workspace the repository is checked out"
+    required: false
+    default: "."
+runs:
+  using: "node24"
+  main: "dist/index.mjs"

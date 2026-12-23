@@ -1,0 +1,23 @@
+{
+  "name": "bcc-developer-docs-deploy",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild publish/src/index.mjs --bundle --platform=neutral \"--external:node:*\" --target=node20 --format=esm --outfile=publish/dist/index.mjs",
+    "test": "node --test --test-reporter=spec \"tests/*.test.mjs\""
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "yaml": "2.9.1"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "12.17.0",
+      "onFail": "download"
+    }
+  }
+}
