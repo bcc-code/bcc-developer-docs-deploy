@@ -198,11 +198,9 @@ Publish a tag, new or moved, when the change on `main` is tested. A tag is in us
 workflow fails for a commit that is not on `main` or whose `publish/dist` is out of date, but cannot take the tag back.
 
 ```sh
-git fetch origin
-git switch --detach origin/main
-pnpm install --frozen-lockfile && pnpm build && git diff --exit-code -- publish/dist   # stop if this fails
-git tag --force v2
-git push --force origin v2
+git fetch origin && git switch --detach origin/main &&
+pnpm install --frozen-lockfile && pnpm build && git diff --exit-code -- publish/dist &&
+git tag --force v2 && git push --force origin v2
 ```
 
 Move a tag only for a change that breaks nothing for those who use it. To go back, move it to the commit it was on.
