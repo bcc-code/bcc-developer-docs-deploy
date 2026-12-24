@@ -33,7 +33,7 @@ test('the action has an input for every field of an item but links', () => {
 
 test('without a portal.yaml, the one made of the inputs is sent with the files they name, and shown in the log', async t => {
   const { code, log, zip } = await publish(t, {
-    ...SMALLEST, group: 'Documents', status: 'beta', visibility: 'public', docs: 'docs', openapi: 'docs/api.json\n', telemetry: '\n  pdf-prod  \r\n\n pdf-worker\n', uses: 'infrastructure/gateway',
+    ...SMALLEST, group: 'Documents', status: 'beta', visibility: 'public', docs: 'docs', openapi: 'docs/api.json\n', telemetry: '\n  pdf-prod  \r\n\n pdf-worker\n', 'product-number': '123', uses: 'infrastructure/gateway',
   }, { files: { ...FILES, 'other/a.md': 'x' } })
   assert.equal(code, 0, log)
   const { names, kinds, read } = zip()
@@ -49,6 +49,7 @@ items:
     status: beta
     visibility: public
     docs: docs
+    product-number: 123
     openapi:
       - docs/api.json
     telemetry:
@@ -68,7 +69,7 @@ test('an item can have no documentation yet', async t => {
 })
 
 test('an input that is empty is not given', async t => {
-  const empty = Object.fromEntries(['path', 'title', 'summary', 'owner', 'group', 'status', 'visibility', 'docs', 'openapi', 'telemetry', 'uses'].map(name => [name, ' \n ']))
+  const empty = Object.fromEntries(['path', 'title', 'summary', 'owner', 'group', 'status', 'visibility', 'docs', 'openapi', 'telemetry', 'product-number', 'uses'].map(name => [name, ' \n ']))
   const { code, log } = await publish(t, empty, { files: { ...FILES, 'portal.yaml': writePortalYaml(SMALLEST) } })
   assert.equal(code, 0, log)
 })
@@ -109,6 +110,8 @@ for (const [inputs, expected] of [
   [{ group: 'a'.repeat(31) }, /^Input group: must be at most 30 characters, and is 31$/],
   [{ status: 'done' }, /^Input status: must be one of planned, beta, live, legacy$/],
   [{ telemetry: 'pdf-prod\npdf-prod' }, /^Input telemetry: has pdf-prod twice$/],
+  [{ telemetry: Array.from({ length: 11 }, (_, i) => `pdf-${i}`).join('\n') }, /^Input telemetry: has 11 entries\. The most is 10$/],
+  ...['0', '1000', '-5', '+857', '8.5', '8e2', '0x35', '99999999999999999999', '857#x'].map(number => [{ 'product-number': number }, /^Input product-number: must be the number of the product .* 1 to 999, without quotes$/]),
   [{ telemetry: 'pdf-prod, pdf-worker' }, /^Input telemetry: must be a service name in BCC Monitoring/],
   [{ docs: '../other' }, /^Input docs: must be a path in the repository without a slash first/],
   [{ docs: 'missing' }, /^Input docs: missing does not exist$/],

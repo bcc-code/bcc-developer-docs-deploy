@@ -6329,7 +6329,7 @@ var portal_schema_default = {
         additionalProperties: false,
         required: ["path", "title", "summary", "owner"],
         properties: {
-          path: { description: "an address: infrastructure, services, libraries or guides and a name (services/pdf), or applications, an area and a name (applications/event/event-planner). Names and areas are lower case letters, digits and single hyphens", type: "string", pattern: "^((infrastructure|services|libraries|guides)/[a-z0-9]+(-[a-z0-9]+)*|applications/[a-z0-9]+(-[a-z0-9]+)*/[a-z0-9]+(-[a-z0-9]+)*|guides)$" },
+          path: { description: "an address: infrastructure, services, libraries or guides and a name (services/pdf), or applications, an area and a name (applications/event/event-planner). Names and areas are lower case letters, digits and single hyphens", type: "string", pattern: "^((infrastructure|services|libraries|guides)/[a-z0-9]+(-[a-z0-9]+)*|applications/[a-z0-9]+(-[a-z0-9]+)*/[a-z0-9]+(-[a-z0-9]+)*|guides)$", maxLength: 100 },
           title: { type: "string", minLength: 2, maxLength: 40 },
           summary: { type: "string", minLength: 3, maxLength: 60 },
           group: { description: "the heading the box stands under on the map, such as Messages. For an application it is the area's name, and only needed when the area is new", type: "string", minLength: 2, maxLength: 30 },
@@ -6338,15 +6338,17 @@ var portal_schema_default = {
           visibility: { enum: ["public", "member", "staff"], default: "member" },
           docs: { description: "a folder with Markdown, or one Markdown file, which then is the first page", $ref: "#/$defs/folder" },
           openapi: { type: "array", items: { $ref: "#/$defs/folder" } },
-          telemetry: { type: "array", uniqueItems: true, items: { description: "a service name in BCC Monitoring: lower case letters, digits and hyphens", type: "string", pattern: "^[a-z0-9-]+$" } },
+          telemetry: { type: "array", uniqueItems: true, maxItems: 10, items: { description: "a service name in BCC Monitoring: lower case letters, digits and hyphens", type: "string", maxLength: 100, pattern: "^[a-z0-9-]+$" } },
+          "product-number": { description: "the number of the product in the IT Service Portal (it.bcc.no): 1 to 999, without quotes", type: "integer", minimum: 1, maximum: 999 },
           uses: { type: "array", uniqueItems: true, items: { type: "string" } },
           links: {
             type: "array",
+            maxItems: 20,
             items: {
               type: "object",
               additionalProperties: false,
               required: ["title", "url"],
-              properties: { title: { type: "string" }, url: { description: "an address that starts with https://", type: "string", pattern: "^https://" } }
+              properties: { title: { type: "string", minLength: 1, maxLength: 80 }, url: { description: "an address that starts with https://", type: "string", pattern: "^https://", maxLength: 1e3 } }
             }
           }
         }
@@ -6370,16 +6372,20 @@ var KNOWN = /* @__PURE__ */ new Set([
   "pattern",
   "minLength",
   "maxLength",
+  "maxItems",
   "required",
   "properties",
   "additionalProperties",
   "items",
   "minItems",
-  "uniqueItems"
+  "uniqueItems",
+  "minimum",
+  "maximum"
 ]);
 var MAX_LENGTH = 2e5;
 var NO_OWNER_YET = "to-be-confirmed";
 var TYPES = { object: "a group of fields", array: "a list", string: "text" };
+var isWholeNumber = (node, rule) => isScalar(node) && node.type === "PLAIN" && /^[0-9]+$/.test(node.source) && node.value >= rule.minimum && node.value <= rule.maximum;
 function readPortalYaml(text, { fromInputs = false } = {}) {
   const problems = [];
   const report = (line, name, message) => problems.push(fromInputs ? { input: name, message } : { file: "portal.yaml", line, message: name ? `${name} ${message}` : message });
@@ -6407,6 +6413,7 @@ function readPortalYaml(text, { fromInputs = false } = {}) {
     for (const keyword of Object.keys(rule)) if (!KNOWN.has(keyword)) throw new Error(`The schema uses ${keyword}, which this action does not check`);
     if (rule.$ref) return check(node, rule.$ref.slice(2).split("/").reduce((at, key) => at[key], portal_schema_default), name, line);
     line = node?.range ? lineOf(node) : line;
+    if (rule.type === "integer") return isWholeNumber(node, rule) ? void 0 : report(line, name, `must be ${rule.description ?? "a whole number"}`);
     const type = isMap(node) ? "object" : isSeq(node) ? "array" : typeof node?.value;
     if (rule.type && type !== rule.type) return report(line, name, `must be ${TYPES[rule.type]}${type === "number" || type === "boolean" ? "; put it in quotes" : ""}`);
     if ("const" in rule && node?.value !== rule.const) report(line, name, `must be ${rule.const}`);
@@ -6420,6 +6427,7 @@ function readPortalYaml(text, { fromInputs = false } = {}) {
     if (name === "owner" && node?.value === NO_OWNER_YET) report(line, name, `is still ${NO_OWNER_YET}. Put the team's name there, as in org-bcc-it-<team>`);
     if (type === "array") {
       if (node.items.length < rule.minItems) report(line, name, `must have at least ${rule.minItems} entry`);
+      if (node.items.length > rule.maxItems) return report(line, name, `has ${node.items.length} entries. The most is ${rule.maxItems}`);
       const seen = /* @__PURE__ */ new Set();
       for (const item of node.items) {
         if (rule.uniqueItems && isScalar(item)) {
@@ -6831,10 +6839,12 @@ import { setTimeout as wait } from "node:timers/promises";
 
 // publish/src/inputs.mjs
 var TEXTS = ["path", "title", "summary", "owner", "group", "status", "visibility", "docs"];
+var NUMBERS = ["product-number"];
 var LISTS = ["openapi", "telemetry", "uses"];
 function readInputs(input2) {
   const values = {};
   for (const name of TEXTS) if (input2(name)) values[name] = input2(name);
+  for (const name of NUMBERS) if (input2(name)) values[name] = /^[0-9]+$/.test(input2(name)) ? Number(input2(name)) : input2(name);
   for (const name of LISTS) {
     const lines = input2(name).split(/[\r\n]+/).map((line) => line.trim()).filter(Boolean);
     if (lines.length) values[name] = lines;

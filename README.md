@@ -79,6 +79,7 @@ The first publish puts the item on the portal's map, in its menu and in its sear
 | `visibility` | `member` | `public`, `member` or `staff` |
 | `openapi` | | API specifications, one per line |
 | `telemetry` | | Service names in BCC Monitoring, for live status, one per line |
+| `product-number` | | The number of the product in the [IT Service Portal](https://it.bcc.no), 1 to 999. "Report a problem" then opens its form with the product chosen. In a `portal.yaml`, without quotes |
 | `uses` | | Paths of what it uses, such as `infrastructure/gateway`, one per line |
 
 A list has one value per line:

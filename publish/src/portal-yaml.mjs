@@ -8,7 +8,7 @@ import schema from '../portal.schema.json' with { type: 'json' }
 
 const KNOWN = new Set([
   '$schema', '$defs', '$ref', 'title', 'description', 'default', 'type', 'const', 'enum', 'pattern', 'minLength', 'maxLength',
-  'required', 'properties', 'additionalProperties', 'items', 'minItems', 'uniqueItems',
+  'maxItems', 'required', 'properties', 'additionalProperties', 'items', 'minItems', 'uniqueItems', 'minimum', 'maximum',
 ])
 
 const MAX_LENGTH = 200_000
@@ -17,6 +17,10 @@ const MAX_LENGTH = 200_000
 const NO_OWNER_YET = 'to-be-confirmed'
 
 const TYPES = { object: 'a group of fields', array: 'a list', string: 'text' }
+
+// A whole number as the portal reads one: digits alone, without quotes, a sign, a point or an exponent.
+const isWholeNumber = (node, rule) =>
+  isScalar(node) && node.type === 'PLAIN' && /^[0-9]+$/.test(node.source) && node.value >= rule.minimum && node.value <= rule.maximum
 
 /**
  * Answers `{ manifest, problems }`; `manifest` only when there is no problem. A problem in a portal.yaml that was written
@@ -53,6 +57,8 @@ export function readPortalYaml(text, { fromInputs = false } = {}) {
     if (rule.$ref) return check(node, rule.$ref.slice(2).split('/').reduce((at, key) => at[key], schema), name, line)
     line = node?.range ? lineOf(node) : line
 
+    if (rule.type === 'integer') return isWholeNumber(node, rule) ? undefined : report(line, name, `must be ${rule.description ?? 'a whole number'}`)
+
     const type = isMap(node) ? 'object' : isSeq(node) ? 'array' : typeof node?.value
     if (rule.type && type !== rule.type) return report(line, name, `must be ${TYPES[rule.type]}${type === 'number' || type === 'boolean' ? '; put it in quotes' : ''}`)
 
@@ -70,6 +76,7 @@ export function readPortalYaml(text, { fromInputs = false } = {}) {
 
     if (type === 'array') {
       if (node.items.length < rule.minItems) report(line, name, `must have at least ${rule.minItems} entry`)
+      if (node.items.length > rule.maxItems) return report(line, name, `has ${node.items.length} entries. The most is ${rule.maxItems}`)
       const seen = new Set()
       for (const item of node.items) {
         if (rule.uniqueItems && isScalar(item)) {
