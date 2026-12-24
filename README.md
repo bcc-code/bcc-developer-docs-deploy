@@ -69,7 +69,7 @@ The first publish puts the item on the portal's map, in its menu and in its sear
 
 | Input | | |
 |---|---|---|
-| `path` | Needed | `services/<name>`, `libraries/<name>`, `infrastructure/<name>`, `guides/<name>` or `applications/<area>/<name>`. The area can be new |
+| `path` | Needed | `services/<name>`, `libraries/<name>`, `infrastructure/<name>`, `guides/<name>` or `applications/<area>/<name>`. The area can be new. At most 100 characters |
 | `title` | Needed | At most 40 characters |
 | `summary` | Needed | At most 60 characters |
 | `owner` | Needed | The team, as in `org-bcc-it-<team>` |
@@ -78,8 +78,8 @@ The first publish puts the item on the portal's map, in its menu and in its sear
 | `status` | `live` | `planned`, `beta`, `live` or `legacy` |
 | `visibility` | `member` | `public`, `member` or `staff` |
 | `openapi` | | API specifications, one per line |
-| `telemetry` | | Service names in BCC Monitoring, for live status, one per line |
-| `product-number` | | The number of the product in the [IT Service Portal](https://it.bcc.no), 1 to 999. "Report a problem" then opens its form with the product chosen. In a `portal.yaml`, without quotes |
+| `telemetry` | | Service names in BCC Monitoring, for live status, one per line. At most 10 |
+| `product-number` | | The number of the product in the [IT Service Portal](https://it.bcc.no), 1 to 999. "Report a problem" then opens its form with the product chosen. Whoever manages the product in the IT Service Portal can tell you the number. In a `portal.yaml`, without quotes |
 | `uses` | | Paths of what it uses, such as `infrastructure/gateway`, one per line |
 
 A list has one value per line:
@@ -105,9 +105,10 @@ The action makes a `portal.yaml` of the inputs, shows it in the log and sends it
        owner: core                 # the team, as in org-bcc-it-<team>
        docs: docs                  # folder with Markdown, or one Markdown file without images
        openapi: [docs/openapi.json]
+       product-number: 123         # the product's number in the IT Service Portal, without quotes
    ```
 
-   All fields are in [portal.schema.json](publish/portal.schema.json). `links` is the only one that is not an input too.
+   All fields are in [portal.schema.json](publish/portal.schema.json). `links` is the only one that is not an input too: at most 20, each with a `title` and a `url`.
 
 2. Add `.github/workflows/publish-documentation.yml`. If your documentation or an `openapi` file is not below `docs/`, add its place to both `paths` lists, or a change there starts nothing:
 
@@ -193,11 +194,14 @@ v1 can send the same documentation to the new portal after it has published to t
 - **Try it in one repository:** use this action from `main` (`publish@main`) with `portal-url: https://developer.sandbox.bcc.no`, once the new portal runs there. From then on v1 with `env: sandbox` no longer works.
 - **Turn it on for everyone who uses `@v1`:** set the default of `portal-url`, merge, and move the tag. Repositories that pinned a commit get it when they change the commit.
 
-Publish a tag, new or moved, when the change on `main` is tested:
+Publish a tag, new or moved, when the change on `main` is tested. A tag is in use as soon as it is pushed: the release
+workflow fails for a commit that is not on `main` or whose `publish/dist` is out of date, but cannot take the tag back.
 
 ```sh
 git fetch origin
-git tag --force v2 origin/main
+git switch --detach origin/main
+pnpm install --frozen-lockfile && pnpm build && git diff --exit-code -- publish/dist   # stop if this fails
+git tag --force v2
 git push --force origin v2
 ```
 

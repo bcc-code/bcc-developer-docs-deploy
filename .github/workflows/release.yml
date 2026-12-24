@@ -13,26 +13,59 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    permissions:
-      contents: write # for softprops/action-gh-release to create GitHub release
-
+  # A tag is in use as soon as it is pushed, so this cannot hold it back. It fails loudly, and no release is made.
+  check:
     runs-on: ubuntu-latest
-
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.vars.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - run: git fetch --tags -f
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Resolve version
         id: vars
         run: |
           # The pushed tag itself: v1 and v2 can be on the same commit, and describe would name either.
           if [ "$GITHUB_REF_TYPE" = tag ]; then tag=$GITHUB_REF_NAME; else tag=$(git describe --tags --abbrev=0); fi
-          echo "TAG_NAME=$tag" >> "$GITHUB_ENV"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
+      - name: Check that the tag is on main
+        env:
+          TAG: ${{ steps.vars.outputs.tag }}
+        run: |
+          if ! git merge-base --is-ancestor "refs/tags/$TAG" origin/main; then
+            echo "::error::$TAG is on a commit that is not on main. Move it back to a commit on main."
+            exit 1
+          fi
+          git switch --detach "refs/tags/$TAG"
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12.17.0 # as in devEngines in package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      - name: Check that publish/dist is built from publish/src
+        run: |
+          pnpm build
+          if ! git diff --exit-code -- publish/dist; then
+            echo "::error::publish/dist of the tagged commit is not what publish/src builds, and publish/dist is what runs."
+            exit 1
+          fi
+
+  release:
+    needs: check
+    permissions:
+      contents: write # for softprops/action-gh-release to create GitHub release
+    runs-on: ubuntu-latest
+    steps:
       - name: Release
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
-          tag_name: ${{ env.TAG_NAME }}
+          tag_name: ${{ needs.check.outputs.tag }}
           generate_release_notes: true
