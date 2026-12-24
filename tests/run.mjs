@@ -53,7 +53,7 @@ export function unzipped(body, t) {
   return { names, kinds, read: name => spawnSync('unzip', ['-p', path, name], { encoding: 'utf8' }).stdout }
 }
 
-const OLD_PORTALS = /https:\/\/developer(\.sandbox)?\.bcc\.no/
+const OLD_PORTALS = /https:\/\/(new\.)?developer(\.sandbox)?\.bcc\.no/
 
 /**
  * v1, step by step from action.yml as it is. The steps that use another action are replaced by what that action would
@@ -61,7 +61,8 @@ const OLD_PORTALS = /https:\/\/developer(\.sandbox)?\.bcc\.no/
  */
 export async function runV1(t, source, { inputs = {}, environment = {}, oldPortal, step: change = () => ({}), shims = {} }) {
   const action = parse(readFileSync(join(ACTION, 'action.yml'), 'utf8'))
-  const values = { ...Object.fromEntries(Object.entries(action.inputs).map(([name, { default: value = '' }]) => [name, String(value)])), title: 'Title', description: 'Description', pat: PAT, ...inputs }
+  // portal-url is empty unless a test gives one: a default in action.yml would send the tests to the real portal.
+  const values = { ...Object.fromEntries(Object.entries(action.inputs).map(([name, { default: value = '' }]) => [name, String(value)])), title: 'Title', description: 'Description', pat: PAT, 'portal-url': '', ...inputs }
   const workspace = folder(t)
   const bin = folder(t, {
     curl: `#!/bin/bash\nfor i in "$@"; do i="\${i/#https:\\/\\/developer.sandbox.bcc.no/${oldPortal}}"; a+=("\${i/#https:\\/\\/developer.bcc.no/${oldPortal}}"); done\n[[ " \${a[*]} " =~ ${OLD_PORTALS.source} ]] && { echo "a real address: \${a[*]}" >&2; exit 99; }\nexec /usr/bin/curl --noproxy '*' "\${a[@]}"\n`,

@@ -31,6 +31,11 @@ test('the action has an input for every field of an item but links', () => {
   assert.deepEqual(Object.keys(readInputs(name => name)).filter(name => inputs[name]).sort(), fields)
 })
 
+test('without portal-url, it goes to the new portal', () => {
+  const { inputs } = parse(readFileSync(join(ACTION, 'publish/action.yml'), 'utf8'))
+  assert.equal(inputs['portal-url'].default, 'https://new.developer.bcc.no')
+})
+
 test('without a portal.yaml, the one made of the inputs is sent with the files they name, and shown in the log', async t => {
   const { code, log, zip } = await publish(t, {
     ...SMALLEST, group: 'Documents', status: 'beta', visibility: 'public', docs: 'docs', openapi: 'docs/api.json\n', telemetry: '\n  pdf-prod  \r\n\n pdf-worker\n', 'product-number': '123', uses: 'infrastructure/gateway',

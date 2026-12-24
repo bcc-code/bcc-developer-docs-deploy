@@ -6725,7 +6725,7 @@ function portalOrigin(address) {
   }
   const local = ["localhost", "127.0.0.1"].includes(url.hostname);
   if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) throw new Error("portal-url must start with https://");
-  if (url.username || url.password || url.search || url.hash || url.pathname !== "/") throw new Error("portal-url must be the address alone, such as https://developer.bcc.no");
+  if (url.username || url.password || url.search || url.hash || url.pathname !== "/") throw new Error("portal-url must be the address alone, such as https://new.developer.bcc.no");
   return url.origin;
 }
 var mayAskForToken = () => Boolean(process.env.ACTIONS_ID_TOKEN_REQUEST_URL && process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN);
