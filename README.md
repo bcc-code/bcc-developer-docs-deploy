@@ -155,7 +155,7 @@ The action makes a `portal.yaml` of the inputs, shows it in the log and sends it
 | Input | Default | |
 |---|---|---|
 | `check-only` | `false` | Checks the inputs or `portal.yaml`, and the files they name. Needs no permission and sends nothing |
-| `portal-url` | `https://developer.bcc.no` | To try it out in the new portal's sandbox: `https://developer.sandbox.bcc.no`. Until the new portal runs there, that address is still today's portal, and publishing fails |
+| `portal-url` | `https://new.developer.bcc.no` | The new portal starts at this address, while today's portal stays at `developer.bcc.no`. To try it out in the new portal's sandbox: `https://developer.sandbox.bcc.no`. Until the new portal runs there, that address is still today's portal, and publishing fails |
 | `directory` | `.` | Where the repository is checked out |
 
 **What is sent:** `portal.yaml`, the specifications it names, and the Markdown, images, JSON, YAML and VuePress configuration in its folders. What a link in a folder points to is sent too, when that is in the same repository.
@@ -174,7 +174,9 @@ The action makes a `portal.yaml` of the inputs, shows it in the log and sends it
 2. The other inputs of v1 have no counterpart: Vue components are not supported.
 3. Remove `DEVELOPER_DOCS_DEPLOY_PAT` from the repository's secrets if nothing else uses it.
 
-v2 does not publish to today's portal, so wait until the new one has taken over, or keep both workflows until then.
+v2 does not publish to today's portal. To have your pages in both, add v2 beside the v1 workflow, and remove v1 when the new portal has taken over `developer.bcc.no`.
+
+**If you use a commit instead of the tag:** the default of `portal-url` changes when the new portal takes over `developer.bcc.no`. Move to a newer commit then, or publishing fails.
 
 ## v1 and the new portal
 
@@ -190,9 +192,9 @@ v1 can send the same documentation to the new portal after it has published to t
 
 ## For the owner
 
-- **Protect the `v*` tags** with a tag ruleset for this repository that lets only its owners create, move and delete them. Today everyone with write access can move `v1`, and with it change what runs in the repositories that use it, with their tokens.
+- **Protect the `v*` tags** with a tag ruleset for this repository that lets only its owners create, move and delete them.
 - **Try it in one repository:** use this action from `main` (`publish@main`) with `portal-url: https://developer.sandbox.bcc.no`, once the new portal runs there. From then on v1 with `env: sandbox` no longer works.
-- **Turn it on for everyone who uses `@v1`:** set the default of `portal-url`, merge, and move the tag. Repositories that pinned a commit get it when they change the commit.
+- **Turn it on for everyone who uses `@v1`:** set the default of `portal-url` in `action.yml` to `https://new.developer.bcc.no`, merge, and move the tag. Repositories that pinned a commit get it when they change the commit.
 
 Publish a tag, new or moved, when the change on `main` is tested. A tag is in use as soon as it is pushed: the release
 workflow fails for a commit that is not on `main` or whose `publish/dist` is out of date, but cannot take the tag back.
