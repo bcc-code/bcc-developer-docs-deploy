@@ -6329,7 +6329,7 @@ var portal_schema_default = {
         additionalProperties: false,
         required: ["path", "title", "summary", "owner"],
         properties: {
-          path: { description: "an address: infrastructure, services, libraries or guides and a name (services/pdf), or applications, an area and a name (applications/event/event-planner). Names and areas are lower case letters, digits and single hyphens", type: "string", pattern: "^((infrastructure|services|libraries|guides)/[a-z0-9]+(-[a-z0-9]+)*|applications/[a-z0-9]+(-[a-z0-9]+)*/[a-z0-9]+(-[a-z0-9]+)*|guides)$" },
+          path: { description: "an address: infrastructure, services, libraries or guides and a name (services/pdf), or applications, an area and a name (applications/event/event-planner). Names and areas are lower case letters, digits and single hyphens", type: "string", pattern: "^((infrastructure|services|libraries|guides)/[a-z0-9]+(-[a-z0-9]+)*|applications/[a-z0-9]+(-[a-z0-9]+)*/[a-z0-9]+(-[a-z0-9]+)*|guides)$", maxLength: 100 },
           title: { type: "string", minLength: 2, maxLength: 40 },
           summary: { type: "string", minLength: 3, maxLength: 60 },
           group: { description: "the heading the box stands under on the map, such as Messages. For an application it is the area's name, and only needed when the area is new", type: "string", minLength: 2, maxLength: 30 },
@@ -6338,15 +6338,17 @@ var portal_schema_default = {
           visibility: { enum: ["public", "member", "staff"], default: "member" },
           docs: { description: "a folder with Markdown, or one Markdown file, which then is the first page", $ref: "#/$defs/folder" },
           openapi: { type: "array", items: { $ref: "#/$defs/folder" } },
-          telemetry: { type: "array", uniqueItems: true, items: { description: "a service name in BCC Monitoring: lower case letters, digits and hyphens", type: "string", pattern: "^[a-z0-9-]+$" } },
+          telemetry: { type: "array", uniqueItems: true, maxItems: 10, items: { description: "a service name in BCC Monitoring: lower case letters, digits and hyphens", type: "string", maxLength: 100, pattern: "^[a-z0-9-]+$" } },
+          "product-number": { description: "the number of the product in the IT Service Portal (it.bcc.no): 1 to 999, without quotes", type: "integer", minimum: 1, maximum: 999 },
           uses: { type: "array", uniqueItems: true, items: { type: "string" } },
           links: {
             type: "array",
+            maxItems: 20,
             items: {
               type: "object",
               additionalProperties: false,
               required: ["title", "url"],
-              properties: { title: { type: "string" }, url: { description: "an address that starts with https://", type: "string", pattern: "^https://" } }
+              properties: { title: { type: "string", minLength: 1, maxLength: 80 }, url: { description: "an address that starts with https://", type: "string", pattern: "^https://", maxLength: 1e3 } }
             }
           }
         }
@@ -6370,16 +6372,44 @@ var KNOWN = /* @__PURE__ */ new Set([
   "pattern",
   "minLength",
   "maxLength",
+  "maxItems",
   "required",
   "properties",
   "additionalProperties",
   "items",
   "minItems",
-  "uniqueItems"
+  "uniqueItems",
+  "minimum",
+  "maximum"
 ]);
 var MAX_LENGTH = 2e5;
 var NO_OWNER_YET = "to-be-confirmed";
 var TYPES = { object: "a group of fields", array: "a list", string: "text" };
+var NULL = /^(|~|null|Null|NULL)$/;
+var BOOLEAN = /^(true|True|TRUE|false|False|FALSE)$/;
+var NUMBER = /^(0x[0-9a-fA-F]+|0o[0-7]+|[-+]?(\.[0-9]+|[0-9]+(\.[0-9]*)?)([eE][-+]?[0-9]+)?|[-+]?\.(inf|Inf|INF)|\.(nan|NaN|NAN))$/;
+var typeOf = (node) => {
+  if (isMap(node)) return "object";
+  if (isSeq(node)) return "array";
+  if (!node) return "null";
+  if (node.type !== "PLAIN") return "string";
+  if (NULL.test(node.source)) return "null";
+  if (BOOLEAN.test(node.source)) return "boolean";
+  return NUMBER.test(node.source) ? "number" : "string";
+};
+var textOf = (node) => isScalar(node) ? node.source : void 0;
+var isWholeNumber = (node, rule) => typeOf(node) === "number" && /^[0-9]+$/.test(node.source) && Number(node.source) >= rule.minimum && Number(node.source) <= rule.maximum;
+var UNSEEN = /(?![\n\t])[\p{Cc}\p{Cf}\p{Cs}\u034f\u115f\u1160\u17b4\u17b5\u2800\u3164\uffa0\u180b-\u180f\ufe00-\ufe0f\u2065\ufff0-\ufff8\u{e0000}-\u{e0fff}]/u;
+var SYMBOL = new RegExp("\\p{So}", "u");
+var isEmoji = (character) => character === "\uFE0F" || new RegExp("[\\u{1f3fb}-\\u{1f3ff}]|\\p{So}", "u").test(character);
+function isPartOfEmoji(before, character, next) {
+  if (character === "\u200D") return isEmoji(before) && isEmoji(next);
+  if (character !== "\uFE0E" && character !== "\uFE0F") return false;
+  if (/^[#*0-9]$/.test(before)) return next === "\u20E3";
+  return /[\u203c\u2049\u2139\u2194\u25fb-\u25fe\u2934\u2935\u3030\u303d]/.test(before) || SYMBOL.test(before);
+}
+var holdsUnseen = (text) => [...text].some((character, i, all) => UNSEEN.test(character) && !isPartOfEmoji(all[i - 1] ?? "", character, all[i + 1] ?? ""));
+var addressPart = (file) => posix.basename(file).replace(/\.[^.]*$/, "").toLowerCase().replace(/[^a-z0-9._]+/g, "-").replace(/^[-.]+|[-.]+$/g, "");
 function readPortalYaml(text, { fromInputs = false } = {}) {
   const problems = [];
   const report = (line, name, message) => problems.push(fromInputs ? { input: name, message } : { file: "portal.yaml", line, message: name ? `${name} ${message}` : message });
@@ -6406,31 +6436,40 @@ function readPortalYaml(text, { fromInputs = false } = {}) {
   function check(node, rule, name, line) {
     for (const keyword of Object.keys(rule)) if (!KNOWN.has(keyword)) throw new Error(`The schema uses ${keyword}, which this action does not check`);
     if (rule.$ref) return check(node, rule.$ref.slice(2).split("/").reduce((at, key) => at[key], portal_schema_default), name, line);
-    line = node?.range ? lineOf(node) : line;
-    const type = isMap(node) ? "object" : isSeq(node) ? "array" : typeof node?.value;
+    const type = typeOf(node);
+    if (node?.range && type !== "null") line = lineOf(node);
+    if (rule.type === "integer") return isWholeNumber(node, rule) ? void 0 : report(line, name, `must be ${rule.description ?? "a whole number"}`);
+    if (type === "null") return report(line, name, "is empty. Write a value or remove the line");
+    const text2 = textOf(node);
     if (rule.type && type !== rule.type) return report(line, name, `must be ${TYPES[rule.type]}${type === "number" || type === "boolean" ? "; put it in quotes" : ""}`);
-    if ("const" in rule && node?.value !== rule.const) report(line, name, `must be ${rule.const}`);
-    if (rule.enum && !rule.enum.includes(node?.value)) report(line, name, `must be one of ${rule.enum.join(", ")}`);
-    if (type === "string") {
-      const length = [...node.value].length;
+    if ("const" in rule && !(type === "number" && text2 === String(rule.const))) report(line, name, `must be ${rule.const}`);
+    if (rule.enum && !(type === "string" && rule.enum.includes(text2))) report(line, name, `must be one of ${rule.enum.join(", ")}`);
+    if (rule.type === "string") {
+      if (holdsUnseen(text2)) return report(line, name, "holds a character that nobody can see, such as a control character or one without width. Write the text again without it");
+      const length = [...text2].length;
       if (length < rule.minLength) report(line, name, `must be at least ${rule.minLength} characters`);
       if (length > rule.maxLength) report(line, name, `must be at most ${rule.maxLength} characters, and is ${length}`);
-      if (rule.pattern && !new RegExp(rule.pattern, "u").test(node.value)) report(line, name, `must be ${rule.description ?? `text that matches ${rule.pattern}`}`);
+      if (rule.pattern && !new RegExp(rule.pattern, "u").test(text2)) report(line, name, `must be ${rule.description ?? `text that matches ${rule.pattern}`}`);
     }
-    if (name === "owner" && node?.value === NO_OWNER_YET) report(line, name, `is still ${NO_OWNER_YET}. Put the team's name there, as in org-bcc-it-<team>`);
+    if (name === "owner" && text2 === NO_OWNER_YET) report(line, name, `is still ${NO_OWNER_YET}. Put the team's name there, as in org-bcc-it-<team>`);
     if (type === "array") {
       if (node.items.length < rule.minItems) report(line, name, `must have at least ${rule.minItems} entry`);
+      if (node.items.length > rule.maxItems) return report(line, name, `has ${node.items.length} entries. The most is ${rule.maxItems}`);
       const seen = /* @__PURE__ */ new Set();
       for (const item of node.items) {
+        if (typeOf(item) === "null") {
+          report(item?.range ? lineOf(item) : line, name, "has an empty entry. Write a value or remove the line");
+          continue;
+        }
         if (rule.uniqueItems && isScalar(item)) {
-          if (seen.has(item.value)) report(lineOf(item), name, `has ${item.value} twice`);
-          seen.add(item.value);
+          if (seen.has(item.source)) report(lineOf(item), name, `has ${item.source} twice`);
+          seen.add(item.source);
         }
         if (rule.items) check(item, rule.items, name === "items" ? "an item" : name, line);
       }
     }
     if (type === "object") {
-      const keys = new Map(node.items.map((pair) => [String(pair.key?.value ?? pair.key), pair]));
+      const keys = new Map(node.items.map((pair) => [textOf(pair.key) ?? String(pair.key), pair]));
       for (const key of rule.required ?? []) if (!keys.has(key)) report(line, ...fromInputs ? [key, "is missing"] : [name, `must have ${key}`]);
       for (const [key, pair] of keys) {
         const known = rule.properties && Object.hasOwn(rule.properties, key);
@@ -6442,9 +6481,16 @@ function readPortalYaml(text, { fromInputs = false } = {}) {
   check(document.contents, portal_schema_default, "portal.yaml", 1);
   if (problems.length) return { problems };
   const items = document.get("items").items.map((item) => {
-    const lines = (key) => lineOf(item.items.find((pair) => pair.key.value === key)?.key ?? item);
-    const { path, docs, openapi = [] } = item.toJS(document);
-    return { path, docs, openapi, line: lines("path"), docsLine: lines("docs"), openapiLine: lines("openapi") };
+    const pair = (key) => item.items.find((pair2) => textOf(pair2.key) === key);
+    const lines = (key) => lineOf(pair(key)?.key ?? item);
+    return {
+      path: textOf(pair("path").value),
+      docs: textOf(pair("docs")?.value),
+      openapi: pair("openapi")?.value.items.map(textOf) ?? [],
+      line: lines("path"),
+      docsLine: lines("docs"),
+      openapiLine: lines("openapi")
+    };
   });
   const used = /* @__PURE__ */ new Map();
   const once = (name, value, line) => {
@@ -6452,9 +6498,16 @@ function readPortalYaml(text, { fromInputs = false } = {}) {
     if (used.has(key)) report(line, name, `${value} is used by another item, on line ${used.get(key)}`);
     else used.set(key, line);
   };
-  for (const { path, line, docs, docsLine } of items) {
+  for (const { path, line, docs, docsLine, openapi, openapiLine } of items) {
     once("path", path, line);
     if (docs !== void 0) once("docs", posix.normalize(docs).replace(/\/+$/, ""), docsLine);
+    const addresses = /* @__PURE__ */ new Map();
+    for (const file of new Set(openapi.map((file2) => posix.normalize(file2)))) {
+      const part = addressPart(file);
+      if (!part) report(openapiLine, "openapi", `has ${file}, whose name needs a letter from a to z or a digit, to make an address of`);
+      else if (addresses.has(part)) report(openapiLine, "openapi", `has ${addresses.get(part)} and ${file}, which would both have the address ${path}/api/${part}, made of the file's name. Rename one of them`);
+      else addresses.set(part, file);
+    }
   }
   return problems.length ? { problems } : { manifest: { items }, problems };
 }
@@ -6831,26 +6884,28 @@ import { setTimeout as wait } from "node:timers/promises";
 
 // publish/src/inputs.mjs
 var TEXTS = ["path", "title", "summary", "owner", "group", "status", "visibility", "docs"];
+var NUMBERS = ["product-number"];
 var LISTS = ["openapi", "telemetry", "uses"];
 function readInputs(input2) {
   const values = {};
   for (const name of TEXTS) if (input2(name)) values[name] = input2(name);
+  for (const name of NUMBERS) if (input2(name)) values[name] = /^[0-9]+$/.test(input2(name)) ? Number(input2(name)) : input2(name);
   for (const name of LISTS) {
     const lines = input2(name).split(/[\r\n]+/).map((line) => line.trim()).filter(Boolean);
     if (lines.length) values[name] = lines;
   }
   return values;
 }
-var UNSEEN = /[\p{C}\p{Zl}\p{Zp}]/u;
+var UNSEEN2 = /[\p{C}\p{Zl}\p{Zp}]/u;
 function writePortalYaml(values) {
   const document = new Document({ version: 1, items: [values] });
   visit(document, {
     Scalar(_, node) {
-      if (typeof node.value === "string" && UNSEEN.test(node.value)) node.type = "QUOTE_DOUBLE";
+      if (typeof node.value === "string" && UNSEEN2.test(node.value)) node.type = "QUOTE_DOUBLE";
     }
   });
   const text = document.toString({ lineWidth: 0, doubleQuotedAsJSON: true });
-  return text.replace(new RegExp(`(?!\\n)${UNSEEN.source}`, "gu"), (character) => {
+  return text.replace(new RegExp(`(?!\\n)${UNSEEN2.source}`, "gu"), (character) => {
     const code = character.codePointAt(0).toString(16);
     return code.length > 4 ? `\\U${code.padStart(8, "0")}` : `\\u${code.padStart(4, "0")}`;
   });

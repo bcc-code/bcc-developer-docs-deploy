@@ -63,3 +63,23 @@ test('an empty file, a file that is not a map and an address or folder used twic
   const docs = (path, folder) => `  - { path: services/${path}, title: PDF, summary: PDF from HTML, owner: core, docs: ${folder} }\n`
   assert.deepEqual(problems(`version: 1\nitems:\n${docs('a', 'docs')}${docs('b', './docs/')}`), ['4: docs docs is used by another item, on line 3'])
 })
+
+test('a product number is 1 to 999, digits without quotes', () => {
+  const withNumber = written => problems(RIGHT.replace('owner: core', `owner: core\n    product-number: ${written}`))
+  for (const written of ['1', '857', '999', '007']) assert.deepEqual(withNumber(written), [], written)
+  for (const written of ['0', '1000', '-857', '+857', '8.57', '8e2', '0x35', '99999999999999999999', '"857"', "'857'", '857&x=1', 'null', '[857]', '']) {
+    const [first, ...more] = withNumber(written)
+    assert.match(first ?? '', /^7: product-number must be the number of the product in the IT Service Portal \(it\.bcc\.no\): 1 to 999, without quotes$/, written)
+    assert.deepEqual(more, [], written)
+  }
+})
+
+test('there are at most 10 service names and 20 links', () => {
+  const services = count => problems(RIGHT.replace('[pdf-prod]', `[${Array.from({ length: count }, (_, i) => `pdf-${i}`)}]`))
+  assert.deepEqual(services(10), [])
+  assert.deepEqual(services(11), ['11: telemetry has 11 entries. The most is 10'])
+  const link = i => `      - { title: ${i}x, url: 'https://bcc.no/${i}' }`
+  const links = count => problems(RIGHT.replace(/      - \{ title: Swagger.*\n/, `${Array.from({ length: count }, (_, i) => link(i + 1)).join('\n')}\n`))
+  assert.deepEqual(links(20), [])
+  assert.deepEqual(links(21), ['14: links has 21 entries. The most is 20'])
+})

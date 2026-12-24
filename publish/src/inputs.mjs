@@ -3,12 +3,15 @@ import { Document, visit } from 'yaml'
 // A repository with one item can give the values of its portal.yaml as inputs of the action. The names are the same.
 
 const TEXTS = ['path', 'title', 'summary', 'owner', 'group', 'status', 'visibility', 'docs']
+const NUMBERS = ['product-number']
 const LISTS = ['openapi', 'telemetry', 'uses']
 
 /** The inputs that have a value, by their name. A list has one value per line. */
 export function readInputs(input) {
   const values = {}
   for (const name of TEXTS) if (input(name)) values[name] = input(name)
+  // Written without quotes, as the portal wants a number. What is not digits stays text, and the check refuses it.
+  for (const name of NUMBERS) if (input(name)) values[name] = /^[0-9]+$/.test(input(name)) ? Number(input(name)) : input(name)
   for (const name of LISTS) {
     const lines = input(name).split(/[\r\n]+/).map(line => line.trim()).filter(Boolean)
     if (lines.length) values[name] = lines

@@ -32,6 +32,9 @@ inputs:
   telemetry:
     description: "The service names in BCC Monitoring, for live status, one per line"
     required: false
+  product-number:
+    description: "The number of the product in the IT Service Portal (it.bcc.no), 1 to 999, for \"Report a problem\". Leave it out if it has none"
+    required: false
   uses:
     description: "The paths of what it uses, such as infrastructure/gateway, one per line"
     required: false

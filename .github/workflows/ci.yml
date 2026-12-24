@@ -42,6 +42,7 @@ jobs:
           summary: "PDF: from HTML # and CSS"
           owner: core
           docs: repository/docs
+          product-number: 123
           openapi: |
             repository/openapi/pdf.json
           telemetry: |
