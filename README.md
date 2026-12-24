@@ -155,7 +155,7 @@ The action makes a `portal.yaml` of the inputs, shows it in the log and sends it
 | Input | Default | |
 |---|---|---|
 | `check-only` | `false` | Checks the inputs or `portal.yaml`, and the files they name. Needs no permission and sends nothing |
-| `portal-url` | `https://developer.bcc.no` | To try it out in the new portal's sandbox: `https://developer.sandbox.bcc.no`. Until the new portal runs there, that address is still today's portal, and publishing fails |
+| `portal-url` | `https://new.developer.bcc.no` | The new portal has this address while today's portal is still at `developer.bcc.no`. To try it out in the new portal's sandbox: `https://developer.sandbox.bcc.no` |
 | `directory` | `.` | Where the repository is checked out |
 
 **What is sent:** `portal.yaml`, the specifications it names, and the Markdown, images, JSON, YAML and VuePress configuration in its folders. What a link in a folder points to is sent too, when that is in the same repository.

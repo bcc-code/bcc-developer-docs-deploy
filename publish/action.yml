@@ -45,7 +45,7 @@ inputs:
   portal-url:
     description: "Address of the developer portal"
     required: false
-    default: "https://developer.bcc.no"
+    default: "https://new.developer.bcc.no"
   directory:
     description: "Where in the workspace the repository is checked out"
     required: false
